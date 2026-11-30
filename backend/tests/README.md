@@ -72,6 +72,7 @@ guard for a state that cannot occur).
 that touch `backend/app/` get that run as the advisory "Mutation Diff" check (mutation-diff.yml).
 It is not a required check, and it cannot see survivors in code the branch left alone, so the
 monthly full run stays.
+`just mutation-diff` deletes `mutants/`, the full run's cache.
 
 A full run is heavy, so leave it to the Ops job. Locally it runs at low priority on half the cores
 (set `MUTMUT_JOBS` to change that). Pass mutant globs to narrow a local run:

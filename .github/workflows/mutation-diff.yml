@@ -9,7 +9,7 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ["backend/app/**"]
+    paths: ["backend/app/**", "backend/scripts/mutation_diff.py", "backend/justfile", "backend/tests/mutation-baseline.txt"]
 
 permissions:
   contents: read
