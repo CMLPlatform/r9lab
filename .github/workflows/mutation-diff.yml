@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+
+name: Mutation Diff
+
+# Advisory: mutates only the backend functions a ready pull request changed and fails when
+# one has more surviving mutants than backend/tests/mutation-baseline.txt allows. Do not
+# make it a required check. The monthly full run in ops.yml still covers unchanged code.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["backend/app/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to the same pull request cancels its diff run.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backend-mutation-diff:
+    name: Backend Mutation Diff
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The recipe diffs against the merge base with the target branch.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up runtime
+        uses: ./.github/actions/setup-runtime
+        with:
+          setup-python: "true"
+          uv-cache-dependency-glob: backend/uv.lock
+
+      - name: Install dependencies
+        run: just backend/install
+
+      - name: Run mutation testing on the changed functions
+        working-directory: backend
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          status=0
+          MUTMUT_JOBS="$(nproc)" just mutation-diff "origin/$BASE_REF" || status=$?
+          if [ -f reports/mutation/new-survivors.txt ]; then
+            {
+              echo "### Mutation diff"
+              echo "$(wc -l < reports/mutation/survivors.txt) survivors; functions above baseline:"
+              cat reports/mutation/new-survivors.txt
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: Archive survivor lists
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-diff-survivors
+          path: backend/reports/mutation/
+          if-no-files-found: ignore
+          retention-days: 14

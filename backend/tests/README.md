@@ -67,6 +67,12 @@ It lists the functions with more survivors than `tests/mutation-baseline.txt`. F
 missing assertion, or rebaseline with `just mutation-baseline` when the survivor is deliberate (a
 guard for a state that cannot occur).
 
+`just mutation-diff` mutates only the functions your branch changed since it split off
+`origin/main`, in minutes, and fails when one has more survivors than the baseline. Pull requests
+that touch `backend/app/` get that run as the advisory "Mutation Diff" check (mutation-diff.yml).
+It is not a required check, and it cannot see survivors in code the branch left alone, so the
+monthly full run stays.
+
 A full run is heavy, so leave it to the Ops job. Locally it runs at low priority on half the cores
 (set `MUTMUT_JOBS` to change that). Pass mutant globs to narrow a local run:
 `just mutation 'app.core.images*'`. Results are cached in `mutants/`. After you add an assertion,

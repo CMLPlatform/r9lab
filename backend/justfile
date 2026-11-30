@@ -117,6 +117,21 @@ mutation *mutants:
     echo "$(wc -l < reports/mutation/survivors.txt) survivors; functions above baseline:"
     cat reports/mutation/new-survivors.txt
 
+# The same run for the functions this branch changed since it split off a git ref (default
+# origin/main): minutes, not hours. Fails when one of them has more survivors than the
+# baseline; the full run still finds survivors in code the branch left alone.
+[doc('Mutation testing over the functions this branch changed, failing on survivors beyond the baseline')]
+mutation-diff base='origin/main':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    patterns=$(uv run python scripts/mutation_diff.py "$(git merge-base {{ base }} HEAD)")
+    if [ -z "$patterns" ]; then echo "no changed function in a mutated module"; exit 0; fi
+    # A cached verdict outlives a change to the tests, so start clean.
+    rm -rf mutants
+    set -f
+    {{ just_executable() }} --justfile {{ justfile() }} mutation $patterns
+    test ! -s reports/mutation/new-survivors.txt
+
 # Mutation testing of the dataset release script, run from a copy whose own [tool.mutmut]
 # leaves the app config alone. Fails while a function that gates what a release publishes
 # has more survivors than tests/mutation-baseline.txt allows; other functions only report.
