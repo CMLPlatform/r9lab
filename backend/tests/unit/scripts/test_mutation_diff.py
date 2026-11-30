@@ -8,6 +8,9 @@ from pathlib import Path
 
 import pytest
 
+# The script imports mutmut, which only the mutation dependency group installs.
+pytest.importorskip("mutmut")
+
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "mutation_diff.py"
 
 MODULE = """\
