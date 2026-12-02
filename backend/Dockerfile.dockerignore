@@ -1,6 +1,6 @@
 # BuildKit reads this in place of backend/.dockerignore when building
-# Dockerfile. Allowlist, not denylist: nothing reaches the context unless a COPY
-# below names it, so a new directory in backend/ cannot drift in.
+# Dockerfile. Allowlist, not denylist: nothing reaches the context unless a
+# `!` line below admits it, so a new directory in backend/ cannot drift in.
 *
 
 !.python-version
