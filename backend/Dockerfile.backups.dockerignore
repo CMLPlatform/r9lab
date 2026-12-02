@@ -1,6 +1,7 @@
 # BuildKit reads this in place of backend/.dockerignore when building
-# Dockerfile.backups. This image is Debian with pg_dump, restic and rclone plus two shell scripts; an
-# allowlist keeps the whole backend tree out of its context.
+# Dockerfile.backups. This image is Debian with pg_dump, restic and rclone plus
+# two shell scripts; an allowlist keeps the whole backend tree out of its
+# context.
 *
 
 !scripts/backup/backup_r9lab_restic.sh
