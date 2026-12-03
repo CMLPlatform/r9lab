@@ -114,3 +114,24 @@ def render_products_csv(products: Sequence[ProductExportRead]) -> str:
     for product in products:
         writer.writerows({key: _csv_safe(value) for key, value in row.items()} for row in _csv_rows(product))
     return buffer.getvalue()
+
+
+def mass_check_tree(node: Product, children_by_parent_id: dict[int, list[Product]]) -> dict[str, Any]:
+    """Map a loaded product tree to the export's JSON shape, keeping only what the mass checks read."""
+    return {
+        "id": node.id,
+        "name": node.name,
+        "weight_g": node.weight_g,
+        "weight_confirmed": node.weight_confirmed,
+        "amount_in_parent": node.amount_in_parent,
+        "height_cm": node.height_cm,
+        "width_cm": node.width_cm,
+        "depth_cm": node.depth_cm,
+        "bill_of_materials": [
+            {"material_id": row.material_id, "quantity": row.quantity, "unit": row.unit}
+            for row in node.bill_of_materials or []
+        ],
+        "components": [
+            mass_check_tree(child, children_by_parent_id) for child in children_by_parent_id.get(node.id, [])
+        ],
+    }

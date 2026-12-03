@@ -1,0 +1,263 @@
+"""Unit tests for the mass sense checks: one case per rule, shaped after real entry errors."""
+
+import math
+from typing import TYPE_CHECKING
+
+import pytest
+
+from app.api.data_collection.mass_checks import (
+    PARTS_OVER_ERROR_RATIO,
+    PARTS_OVER_WARNING_RATIO,
+    MassRule,
+    MassSeverity,
+    check_product_masses,
+)
+
+if TYPE_CHECKING:
+    from typing import Any
+
+# The fixtures are fictional products; their shapes copy the failures found in lab records.
+
+
+def node(
+    node_id: int,
+    name: str,
+    weight: float | None,
+    *children: dict[str, Any],
+    amount: int | None = None,
+    **fields: Any,  # Any export field: dimensions, bill_of_materials, weight_confirmed.
+) -> dict[str, Any]:
+    """Build one product or component in the export's JSON shape."""
+    return {
+        "id": node_id,
+        "name": name,
+        "weight_g": weight,
+        "amount_in_parent": amount,
+        "components": list(children),
+        **fields,
+    }
+
+
+def part(node_id: int, name: str, weight: float | None, *children: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    """A component: amount 1 and a type (so a material) unless given."""
+    fields.setdefault("amount", 1)
+    fields.setdefault("product_type_id", 7)
+    return node(node_id, name, weight, *children, **fields)
+
+
+# A router whose heat sink was typed 7,450 instead of 74.50: heavier than its board and the whole router.
+ROUTER_DECIMAL_SLIP = node(
+    1,
+    "Hyperion mesh router",
+    600,
+    part(2, "Board assembly", 280, part(3, "Main board", 150), part(4, "Heat sink", 7450), part(5, "Shield", 50)),
+    part(6, "Housing", 318),
+)
+# A mouse whose bottom shell was typed 204 for 20.4.
+MOUSE_SHELL_SLIP = node(10, "Lobster click mouse", 60, part(11, "Bottom shell", 204), part(12, "Top shell", 38))
+# A sander with a gear that fits once but not at its amount of two.
+SANDER_AMOUNT = node(20, "Orchid palm sander", 100, part(21, "Drive gear", 60, amount=2), part(22, "Motor", 30))
+# A laptop recorded lighter than its parts (scale mass too low, no single bad part).
+LAPTOP_LIGHT = node(30, "Tarn notebook", 1000, *(part(31 + i, f"Module {i}", 140) for i in range(10)))
+# Parts 1.2 times the parent: over the warning line, under the error line.
+SPEAKER_SLIGHTLY_OVER = node(40, "Kestrel speaker", 100, part(41, "Cabinet", 70), part(42, "Driver", 50))
+# A phone whose display parts were never weighed.
+PHONE_UNACCOUNTED = node(50, "Ivy phone", 200, part(51, "Battery", 50), part(52, "Frame", 80))
+# Three hinge screws; one typed in milligrams.
+HINGE_SCREWS = node(
+    60,
+    "Pelican lamp",
+    310,
+    part(61, "Hinge screw 1", 1.2),
+    part(62, "Hinge screw 2", 1.3),
+    part(63, "Hinge screw 3", 120),
+    part(64, "Shade", 185),
+)
+ZERO_WEIGHT = node(70, "Quokka kettle", 0)
+NEGATIVE_WEIGHT = node(71, "Quokka kettle", -5)
+INFINITE_WEIGHT = node(72, "Quokka kettle", math.inf)
+MICROGRAM_SCREW = node(80, "Wombat remote", 50, part(81, "Case", 49.9), part(82, "Screw", 0.000001))
+TONNE_KETTLE = node(83, "Walrus kettle", 2_000_000)
+DENSE_MAGNET = node(
+    90, "Heron clock", 60, part(91, "Magnet", 50, height_cm=1, width_cm=1, depth_cm=1), part(92, "Case", 10)
+)
+FLUFFY_SHADE = node(93, "Lantern", 5, height_cm=30, width_cm=30, depth_cm=30)
+FILLER_ROWS = node(
+    100,
+    "Badger toaster",
+    900,
+    bill_of_materials=[
+        {"material_id": 1, "quantity": 42.0, "unit": "g"},
+        {"material_id": 1, "quantity": 42.0, "unit": "kg"},
+    ],
+)
+
+
+@pytest.mark.parametrize(
+    ("tree", "rule", "severity", "node_id", "suggested_g"),
+    [
+        pytest.param(
+            ROUTER_DECIMAL_SLIP, MassRule.COMPONENT_HEAVIER_THAN_PARENT, "error", 4, 74.5, id="part-over-parent"
+        ),
+        pytest.param(ROUTER_DECIMAL_SLIP, MassRule.PARTS_EXCEED_PARENT, "error", 2, 74.5, id="parts-over-parent"),
+        pytest.param(ROUTER_DECIMAL_SLIP, MassRule.LEAF_SUM_MISMATCH, "warning", 1, None, id="leaves-over-product"),
+        pytest.param(MOUSE_SHELL_SLIP, MassRule.COMPONENT_HEAVIER_THAN_PARENT, "error", 11, 20.4, id="top-level-part"),
+        pytest.param(SANDER_AMOUNT, MassRule.AMOUNT_EXCEEDS_PARENT, "error", 21, None, id="amount"),
+        pytest.param(LAPTOP_LIGHT, MassRule.PARTS_EXCEED_PARENT, "error", 30, None, id="product-lighter-than-parts"),
+        pytest.param(
+            SPEAKER_SLIGHTLY_OVER, MassRule.PARTS_EXCEED_PARENT, "warning", 40, None, id="parts-slightly-over"
+        ),
+        pytest.param(PHONE_UNACCOUNTED, MassRule.PARTS_BELOW_PARENT, "warning", 50, None, id="unaccounted-mass"),
+        pytest.param(HINGE_SCREWS, MassRule.UNIT_SLIP_SIBLINGS, "warning", 63, 1.2, id="sibling-slip"),
+        pytest.param(ZERO_WEIGHT, MassRule.WEIGHT_ZERO, "warning", 70, None, id="zero-for-missing"),
+        pytest.param(NEGATIVE_WEIGHT, MassRule.WEIGHT_NOT_POSITIVE, "error", 71, None, id="negative"),
+        pytest.param(INFINITE_WEIGHT, MassRule.WEIGHT_NOT_POSITIVE, "error", 72, None, id="infinite"),
+        pytest.param(
+            node(110, "Toad toaster", 20, part(111, "Component 3", 20)),
+            MassRule.PLACEHOLDER_NAME,
+            "warning",
+            111,
+            None,
+            id="placeholder-name",
+        ),
+        pytest.param(
+            node(120, "Toad toaster", 20, part(121, "Screw", 10), part(122, "screw ", 10)),
+            MassRule.DUPLICATE_SIBLING_NAMES,
+            "info",
+            120,
+            None,
+            id="duplicate-sibling-names",
+        ),
+        pytest.param(
+            node(130, "Toad toaster", 20, part(131, "Element", None), part(132, "Case", 20)),
+            MassRule.LEAF_WITHOUT_WEIGHT,
+            "info",
+            131,
+            None,
+            id="leaf-without-weight",
+        ),
+        pytest.param(
+            node(140, "Toad toaster", 20, part(141, "Case", 20, product_type_id=None, description="Grey case")),
+            MassRule.LEAF_WITHOUT_MATERIAL,
+            "info",
+            141,
+            None,
+            id="leaf-without-material",
+        ),
+        pytest.param(MICROGRAM_SCREW, MassRule.WEIGHT_TOO_SMALL, "warning", 82, None, id="microgram"),
+        pytest.param(TONNE_KETTLE, MassRule.WEIGHT_TOO_LARGE, "warning", 83, None, id="tonnes"),
+        pytest.param(DENSE_MAGNET, MassRule.DENSITY_TOO_HIGH, "warning", 91, None, id="denser-than-tungsten"),
+        pytest.param(FLUFFY_SHADE, MassRule.DENSITY_TOO_LOW, "info", 93, None, id="lighter-than-foam"),
+        pytest.param(
+            {**FILLER_ROWS, "bill_of_materials": FILLER_ROWS["bill_of_materials"][:1]},
+            MassRule.FILLER_BOM_ROW,
+            "info",
+            100,
+            None,
+            id="filler-bom-row",
+        ),
+    ],
+)
+def test_rule_fires_on_its_failure_shape(
+    tree: dict[str, Any], rule: MassRule, severity: str, node_id: int, suggested_g: float | None
+) -> None:
+    """Each rule reports the node it is about, at its severity, with the slip that would close the parent."""
+    findings = [f for f in check_product_masses(tree).findings if f.rule is rule]
+    assert [(f.node_id, f.severity) for f in findings] == [(node_id, MassSeverity(severity))]
+    assert (
+        findings[0].suggested_g == pytest.approx(suggested_g, rel=1e-9)
+        if suggested_g
+        else findings[0].suggested_g is None
+    )
+
+
+@pytest.mark.parametrize(
+    "tree",
+    [
+        # Parts within the honest spread of the lab data: 0.92 to 1.11 of their parent.
+        pytest.param(node(1, "Otter fan", 100, part(2, "Blade", 50), part(3, "Motor", 61)), id="parts-at-1.11"),
+        pytest.param(node(1, "Otter fan", 100, part(2, "Blade", 40), part(3, "Motor", 52)), id="parts-at-0.92"),
+        # A one-part assembly weighs the same as its part, give or take the scale.
+        pytest.param(node(1, "Otter fan", 100, part(2, "Housing", 102)), id="single-part-within-tolerance"),
+        # Gram-sized assemblies: a rounding gram is not an error.
+        pytest.param(node(1, "Gnat switch", 1.0, part(2, "Spring", 0.9), part(3, "Pin", 0.9)), id="slack-gram"),
+        # Two differently sized parts that happen to share a name: a pair is not a reference.
+        pytest.param(
+            node(1, "Otter fan", 30.5, part(2, "Frame A", 25), part(3, "Frame B", 2.5), part(4, "Clip", 3)),
+            id="pair-of-namesakes",
+        ),
+        # Screws below a gram with dimensions rounded up: dimension rounding, not a density error.
+        pytest.param(node(1, "Gnat switch", 0.5, height_cm=0.1, width_cm=0.1, depth_cm=0.1), id="tiny-dense-part"),
+        # A part with no weight: the parts sum is partial, so it cannot say mass is missing.
+        pytest.param(node(1, "Otter fan", 100, part(2, "Blade", 40), part(3, "Motor", None)), id="partial-sum"),
+        # A bill-of-materials row of 42 g of another material is a measurement.
+        pytest.param(
+            node(1, "Otter fan", 100, bill_of_materials=[{"material_id": 7, "quantity": 42.0, "unit": "g"}]),
+            id="real-42g-row",
+        ),
+    ],
+)
+def test_honest_records_raise_nothing(tree: dict[str, Any]) -> None:
+    """Records inside the tolerances pass every mass check."""
+    assert [f for f in check_product_masses(tree).findings if f.category != "record"] == []
+
+
+@pytest.mark.parametrize(
+    "description",
+    ["Bottom shell\n\nMaterial: ABS", "Cell\n\nKeyword: Lithium Battery", "material: steel"],
+)
+def test_a_material_line_in_the_description_counts_as_a_material(description: str) -> None:
+    """The lab tags materials in the description; a leaf with such a line has a material."""
+    tree = node(1, "Otter fan", 20, part(2, "Shell", 20, product_type_id=None, description=description))
+    assert [f.rule for f in check_product_masses(tree).findings] == []
+
+
+def test_a_filler_row_is_not_a_material() -> None:
+    """A leaf whose only bill-of-materials row is the 42 g filler still has no material."""
+    filler = [{"material_id": 1, "quantity": 42.0, "unit": "kg"}]
+    tree = node(1, "Otter fan", 20, part(2, "Shell", 20, product_type_id=None, bill_of_materials=filler))
+    rules = {f.rule for f in check_product_masses(tree).findings}
+    assert rules == {MassRule.FILLER_BOM_ROW, MassRule.LEAF_WITHOUT_MATERIAL}
+
+
+def test_warning_and_error_lines_split_the_parts_ratio() -> None:
+    """Parts just over the warning line warn; just over the error line block."""
+    over = PARTS_OVER_WARNING_RATIO + 0.02
+    worse = PARTS_OVER_ERROR_RATIO + 0.02
+    warn = check_product_masses(node(1, "Otter fan", 100, part(2, "Blade", 100 * over))).findings
+    block = check_product_masses(node(1, "Otter fan", 100, part(2, "Blade", 50), part(3, "Hub", 100 * worse - 50)))
+    assert {(f.rule, f.severity) for f in warn} >= {(MassRule.PARTS_EXCEED_PARENT, MassSeverity.WARNING)}
+    assert (MassRule.PARTS_EXCEED_PARENT, MassSeverity.ERROR) in {(f.rule, f.severity) for f in block.findings}
+
+
+def test_no_slip_is_suggested_when_several_parts_could_explain_the_excess() -> None:
+    """A suggestion names one part; when two would fit equally, it names none."""
+    tree = node(1, "Twin speaker", 100, part(2, "Left driver", 450), part(3, "Right driver", 450), part(4, "Box", 50))
+    exceed = next(f for f in check_product_masses(tree).findings if f.rule is MassRule.PARTS_EXCEED_PARENT)
+    assert exceed.suggested_g is None
+
+
+def test_summary_reports_recorded_parts_and_gap() -> None:
+    """The summary counts parts as weight times amount, and the gap is recorded minus parts."""
+    result = check_product_masses(SANDER_AMOUNT)
+    assert (result.recorded_g, result.parts_g, result.gap_g, result.parts_missing) == (100, 150, -50, 0)
+
+
+def test_part_without_weight_counts_through_its_own_parts() -> None:
+    """An unweighed assembly adds its parts, times its amount; one with nothing below adds to the missing count."""
+    tree = node(1, "Otter fan", 100, part(2, "Motor", None, part(3, "Coil", 20), amount=2), part(4, "Grille", None))
+    result = check_product_masses(tree)
+    assert (result.parts_g, result.parts_missing) == (40, 1)
+
+
+def test_confirmed_weight_is_marked_but_still_reported() -> None:
+    """A contributor's confirmation travels with the finding; it does not hide an impossible weight."""
+    tree = node(1, "Lobster click mouse", 60, part(2, "Bottom shell", 204, weight_confirmed=True))
+    finding = next(f for f in check_product_masses(tree).findings if f.node_id == 2)
+    assert (finding.rule, finding.confirmed) == (MassRule.COMPONENT_HEAVIER_THAN_PARENT, True)
+
+
+def test_filler_rows_are_a_data_quality_class() -> None:
+    """Filler rows are tagged apart from mass findings, so analyses can drop them as a class."""
+    findings = check_product_masses(FILLER_ROWS).findings
+    assert [(f.category, f.severity) for f in findings] == [("data_quality", MassSeverity.INFO)] * 2
