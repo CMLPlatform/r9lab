@@ -120,9 +120,10 @@ def test_adds_rank_column_and_orders_by_it() -> None:
     SELECT DISTINCT must appear in the select list.
     """
     base = select(_NAME_COL)
-    sql = _sql(apply_ts_rank_ordering(base, _SEARCH_VECTOR, "hello world"))
-    assert "ts_rank" in sql.lower()
-    assert "websearch_to_tsquery" in sql
+    compiled = _compiled(apply_ts_rank_ordering(base, _SEARCH_VECTOR, "hello world"))
+    sql = str(compiled)
+    assert "ts_rank(material.search_vector, websearch_to_tsquery(" in sql
+    assert list(compiled.params.values()) == ["public.relab", "hello world"]
     assert "ts_rank_score" in sql
     assert "ORDER BY" in sql.upper()
     assert "DESC" in sql.upper()

@@ -802,8 +802,9 @@ async def test_canonically_equivalent_code_keeps_its_verbatim_rank(
         assert [item["id"] for item in page.json()["items"]] == [exact.id]
 
 
+@pytest.mark.parametrize("search", ["northstar vx-430", "vx-430"])
 async def test_product_lookup_identity_distinguishes_all_three_relevance_tiers(
-    db_session: AsyncSession, db_superuser: User
+    db_session: AsyncSession, db_superuser: User, search: str
 ) -> None:
     """Only whole model codes qualify, with a higher score for the verbatim spelling."""
     examples = [
@@ -817,7 +818,7 @@ async def test_product_lookup_identity_distinguishes_all_three_relevance_tiers(
     ]
     db_session.add_all(products)
     await db_session.flush()
-    identity = ProductFilter().with_search("northstar vx-430").search_identity()
+    identity = ProductFilter().with_search(search).search_identity()
     assert identity is not None
     rows = await db_session.execute(
         select(identity.matches, identity.priority)

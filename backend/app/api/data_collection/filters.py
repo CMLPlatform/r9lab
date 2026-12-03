@@ -6,7 +6,7 @@ from typing import Annotated, Any, ClassVar, Literal  # Runtime import required 
 
 from fastapi_filters import FilterField, FilterOperator
 from pydantic import Field
-from sqlalchemy import ColumnElement, Select, Text, and_, asc, case, desc, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, asc, case, desc, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.orm import aliased
 
@@ -139,7 +139,7 @@ class ProductFilter(BaseFilterSet):
         if not self.search:
             return None
         keys = func.public.r9lab_product_lookup_keys(Product.brand, Product.model)
-        query_key = func.public.r9lab_product_lookup_key(self.search, type_=Text)
+        query_key = func.public.r9lab_product_lookup_key(self.search)
         normalized = keys.bool_op("&&")(array([query_key]))
         model = func.trim(Product.model)
         branded_model = func.trim(func.concat_ws(" ", func.trim(Product.brand), model))
