@@ -45,7 +45,7 @@ function CountList({ title, items }: { title: string; items: OpenRepairBlock['to
       {items.map((item) => (
         <View
           key={item.label}
-          className="flex-row justify-between gap-4 border-b border-border py-1"
+          className="flex-row items-baseline justify-between gap-4 border-b border-border py-1"
         >
           <AppText className="shrink">{item.label}</AppText>
           <AppText variant="data">{item.count.toLocaleString('en')}</AppText>
