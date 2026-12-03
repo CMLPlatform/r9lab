@@ -58,7 +58,8 @@ const ORDS_LICENCE = /CC BY-SA 4.0/;
 const NOT_THIS_RECORD = /It is not part of this record/;
 const IFIXIT_DOWN = /iFixit could not be reached just now/;
 const ANY_SEARCH_LINK = /Search iFixit for/;
-const NOTHING_MATCHED = /Add a brand and model or a product type/;
+const NOTHING_MATCHED = /no name, model or product type to look up/;
+const DERIVED_COUNTS = /Counts computed by R9lab from/;
 
 function serve(body: ApiRepairResources | null, status = 200) {
   server.use(
@@ -85,7 +86,29 @@ describe('ProductRepairReuse', () => {
     expect(within(outcomes).getByText('35%')).toBeTruthy();
     expect(within(outcomes).getByText('Spare parts not available')).toBeTruthy();
     expect(within(outcomes).getByText(ORDS_LICENCE)).toBeTruthy();
+    expect(within(outcomes).getByText(DERIVED_COUNTS)).toBeTruthy();
     expect(screen.getByText(NOT_THIS_RECORD)).toBeTruthy();
+  });
+
+  it('nests the list titles under their block headings and exposes the rows as lists', async () => {
+    serve(RESOURCES);
+    await renderWithProviders(<ProductRepairReuse product={baseProduct} />);
+
+    const outcomes = await screen.findByTestId('repair-open-repair');
+    expect(
+      within(outcomes).getByRole('header', { name: 'Repairs of this type at repair events' }).props[
+        'aria-level'
+      ],
+    ).toBe(3);
+    expect(
+      within(outcomes).getByRole('header', { name: 'Why repairs ended (end of life)' }).props[
+        'aria-level'
+      ],
+    ).toBe(4);
+    // Read from the rendered tree: the role queries only match accessible elements.
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.match(/"role":"list"/g)).toHaveLength(2);
+    expect(tree.match(/"role":"listitem"/g)).toHaveLength(2);
   });
 
   it('keeps the search link when iFixit could not be reached', async () => {
@@ -105,7 +128,7 @@ describe('ProductRepairReuse', () => {
     expect(screen.queryByTestId('repair-open-repair')).toBeNull();
   });
 
-  it('says what to add when nothing matched', async () => {
+  it('says what is missing when nothing matched', async () => {
     serve({ ifixit: null, open_repair: null });
     await renderWithProviders(<ProductRepairReuse product={baseProduct} />);
 

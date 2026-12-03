@@ -15,8 +15,11 @@ type IfixitBlock = NonNullable<ApiRepairResources['ifixit']>;
 type OpenRepairBlock = NonNullable<ApiRepairResources['open_repair']>;
 type Source = IfixitBlock['source'];
 
+const count = new Intl.NumberFormat();
+const share = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 });
+
 function percent(part: number, whole: number): string {
-  return `${whole > 0 ? Math.round((part / whole) * 100) : 0}%`;
+  return share.format(whole > 0 ? part / whole : 0);
 }
 
 function SourceLine({ source, credit }: { source: Source; credit: string }) {
@@ -39,18 +42,21 @@ function CountList({ title, items }: { title: string; items: OpenRepairBlock['to
   if (items.length === 0) return null;
   return (
     <View className="gap-1">
-      <AppText variant="label" {...heading(3)}>
+      <AppText variant="label" {...heading(4)}>
         {title}
       </AppText>
-      {items.map((item) => (
-        <View
-          key={item.label}
-          className="flex-row items-baseline justify-between gap-4 border-b border-border py-1"
-        >
-          <AppText className="shrink">{item.label}</AppText>
-          <AppText variant="data">{item.count.toLocaleString('en')}</AppText>
-        </View>
-      ))}
+      <View role="list">
+        {items.map((item) => (
+          <View
+            key={item.label}
+            role="listitem"
+            className="flex-row items-baseline justify-between gap-4 border-b border-border py-1"
+          >
+            <AppText className="shrink">{item.label}</AppText>
+            <AppText variant="data">{count.format(item.count)}</AppText>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -62,9 +68,9 @@ function IfixitGuides({ ifixit }: { ifixit: IfixitBlock }) {
         Repair guides on iFixit
       </AppText>
       {ifixit.guides.length > 0 ? (
-        <View>
+        <View role="list">
           {ifixit.guides.map((guide) => (
-            <View key={guide.url} className="gap-0.5 border-b border-border py-2">
+            <View key={guide.url} role="listitem" className="gap-0.5 border-b border-border py-2">
               <ExternalTextLink url={guide.url} className="text-primary">
                 {guide.title}
               </ExternalTextLink>
@@ -103,7 +109,7 @@ function OpenRepairOutcomes({ outcomes }: { outcomes: OpenRepairBlock }) {
       </AppText>
       <SpecFacts
         facts={[
-          { label: 'Records', value: records.toLocaleString('en') },
+          { label: 'Records', value: count.format(records) },
           { label: 'Fixed', value: percent(outcomes.fixed, records) },
           { label: 'Repairable', value: percent(outcomes.repairable, records) },
           { label: 'End of life', value: percent(outcomes.end_of_life, records) },
@@ -112,11 +118,12 @@ function OpenRepairOutcomes({ outcomes }: { outcomes: OpenRepairBlock }) {
       <CountList title="Why repairs ended (end of life)" items={outcomes.top_barriers} />
       {outcomes.faults ? (
         <CountList
-          title={`Most frequent coded faults (${outcomes.faults.source}, ${outcomes.faults.records.toLocaleString('en')} records)`}
+          title={`Most frequent coded faults (${outcomes.faults.source}, ${count.format(outcomes.faults.records)} records)`}
           items={outcomes.faults.top}
         />
       ) : null}
-      <SourceLine source={outcomes.source} credit="Data from" />
+      {/* CC BY-SA asks for a note that the material was changed: these are derived counts. */}
+      <SourceLine source={outcomes.source} credit="Counts computed by R9lab from" />
     </View>
   );
 }
@@ -163,7 +170,7 @@ export default function ProductRepairReuse({ product }: { product: Product }) {
       {openRepair ? <OpenRepairOutcomes outcomes={openRepair} /> : null}
       {!ifixit && !openRepair ? (
         <AppText variant="caption">
-          Add a brand and model or a product type to find repair information.
+          This record has no name, model or product type to look up repair information by.
         </AppText>
       ) : null}
     </View>
