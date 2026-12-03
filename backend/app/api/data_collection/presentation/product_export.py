@@ -121,6 +121,8 @@ def mass_check_tree(node: Product, children_by_parent_id: dict[int, list[Product
     return {
         "id": node.id,
         "name": node.name,
+        "description": node.description,
+        "product_type_id": node.product_type_id,
         "weight_g": node.weight_g,
         "weight_confirmed": node.weight_confirmed,
         "amount_in_parent": node.amount_in_parent,

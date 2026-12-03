@@ -80,8 +80,53 @@ describe('inlineMassFindings', () => {
 
   it('checks a weight against its own parts', () => {
     expect(rules(inlineMassFindings(withWeight(fan, 90)))).toEqual([
+      ['component_heavier_than_parent', 'error'],
       ['parts_exceed_parent', 'error'],
     ]);
+  });
+
+  it.each([
+    { childWeight: 100, amount: 1, rule: 'component_heavier_than_parent' },
+    { childWeight: 55, amount: 2, rule: 'amount_exceeds_parent' },
+  ])(
+    'blocks a parent edit when a known part crosses its limit ($rule)',
+    ({ childWeight, amount, rule }) => {
+      const saved = {
+        ...withWeight(fan, 200),
+        components: [part(11, 'Motor', childWeight, amount)],
+      };
+      const edited = withWeight(saved, 90);
+      expect(blockingMassFinding(edited, inlineMassFindings(edited), saved)).toMatchObject({
+        rule,
+        field: 'weight',
+      });
+    },
+  );
+
+  it('blocks an overfull subtotal even when a sibling was not weighed', () => {
+    const saved = {
+      ...withWeight(fan, 200),
+      components: [part(11, 'Motor', 70), part(12, 'Base', 60), part(13, 'Blade', undefined)],
+    };
+    const edited = withWeight(saved, 100);
+    expect(blockingMassFinding(edited, inlineMassFindings(edited), saved)).toMatchObject({
+      rule: 'parts_exceed_parent',
+      field: 'weight',
+      message: expect.stringContaining('at least'),
+    });
+  });
+
+  it('counts known siblings toward a component edit even when another sibling is not weighed', () => {
+    const motor = part(11, 'Motor', 40);
+    const parent = {
+      ...withWeight(fan, 100),
+      components: [motor, part(12, 'Base', 60), part(13, 'Blade', undefined)],
+    };
+    const edited = withWeight(motor, 70);
+    expect(blockingMassFinding(edited, inlineMassFindings(edited, parent), motor)).toMatchObject({
+      rule: 'parts_exceed_parent',
+      field: 'weight',
+    });
   });
 
   it('warns on weights below a scale reading or over a tonne', () => {

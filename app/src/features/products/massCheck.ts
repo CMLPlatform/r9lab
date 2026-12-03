@@ -43,15 +43,16 @@ const fmt = (g: number) => `${grams.format(g)} g`;
 
 const amountOf = (product: Product) => product.amountInParent ?? 1;
 
-/** First-level parts as weight times amount; undefined when one has no weight (the sum would be partial). */
-function partsSum(parts: Product[]): number | undefined {
+/** Known weight times amount. If a part was not weighed, the sum is only a lower bound. */
+function partsSum(parts: Product[]) {
   let total = 0;
+  let partial = false;
   for (const part of parts) {
     const weight = part.physicalProperties.weight;
-    if (weight === undefined) return undefined;
-    total += weight * amountOf(part);
+    if (weight === undefined) partial = true;
+    else total += weight * amountOf(part);
   }
-  return total;
+  return { total, partial };
 }
 
 function slipPower(ratio: number): number | undefined {
@@ -115,17 +116,14 @@ export function inlineMassFindings(product: Product, parent?: Product): InlineMa
 
   if (parent && parentWeight !== undefined && parentWeight > 0) {
     const limit = parentWeight * (1 + PART_OVER_PARENT_TOLERANCE) + SCALE_SLACK_G;
-    const siblingSum = partsSum(siblings);
+    const { total: siblingSum, partial } = partsSum(siblings);
     if (weight > limit) {
       findings.push({
         rule: 'component_heavier_than_parent',
         severity: 'error',
         field: 'weight',
         message: `${fmt(weight)} is more than ${parent.name} as a whole (${fmt(parentWeight)}). A part cannot weigh more than what it is part of: check this weight, or the parent's.`,
-        suggestedG:
-          siblingSum === undefined
-            ? undefined
-            : decimalSlip(weight, amount, siblingSum, parentWeight),
+        suggestedG: partial ? undefined : decimalSlip(weight, amount, siblingSum, parentWeight),
       });
     } else if (weight * amount > limit) {
       findings.push({
@@ -134,7 +132,7 @@ export function inlineMassFindings(product: Product, parent?: Product): InlineMa
         field: 'amountInParent',
         message: `${amount} × ${fmt(weight)} is ${fmt(weight * amount)}, more than ${parent.name} (${fmt(parentWeight)}). Check the amount or the weight.`,
       });
-    } else if (siblingSum !== undefined) {
+    } else {
       const total = siblingSum + weight * amount;
       const ratio = total / parentWeight;
       if (ratio > PARTS_OVER_WARNING_RATIO && total - parentWeight > SCALE_SLACK_G) {
@@ -142,27 +140,40 @@ export function inlineMassFindings(product: Product, parent?: Product): InlineMa
           rule: 'parts_exceed_parent',
           severity: ratio > PARTS_OVER_ERROR_RATIO ? 'error' : 'warning',
           field: 'weight',
-          message: `With this weight, the parts of ${parent.name} add up to ${fmt(total)}, ${ratio.toFixed(2)} times its ${fmt(parentWeight)}.`,
-          suggestedG: decimalSlip(weight, amount, siblingSum, parentWeight),
+          message: `With this weight, the parts of ${parent.name} add up to ${partial ? 'at least ' : ''}${fmt(total)}, ${ratio.toFixed(2)} times its ${fmt(parentWeight)}.`,
+          suggestedG: partial ? undefined : decimalSlip(weight, amount, siblingSum, parentWeight),
         });
       }
     }
   }
 
   const ownParts = product.components ?? [];
-  const ownSum = ownParts.length ? partsSum(ownParts) : undefined;
-  if (ownSum !== undefined) {
-    const ratio = ownSum / weight;
-    if (ratio > PARTS_OVER_WARNING_RATIO && ownSum - weight > SCALE_SLACK_G) {
-      const power = slipPower(ownSum / weight);
-      findings.push({
-        rule: 'parts_exceed_parent',
-        severity: ratio > PARTS_OVER_ERROR_RATIO ? 'error' : 'warning',
-        field: 'weight',
-        message: `Its parts add up to ${fmt(ownSum)}, ${ratio.toFixed(2)} times this weight. Check this weight, or the parts'.`,
-        suggestedG: power === undefined ? undefined : Math.round(weight * 10 ** power * 1e6) / 1e6,
-      });
-    }
+  const ownLimit = weight * (1 + PART_OVER_PARENT_TOLERANCE) + SCALE_SLACK_G;
+  const heavyPart = ownParts.find(
+    (part) => (part.physicalProperties.weight ?? 0) * amountOf(part) > ownLimit,
+  );
+  if (heavyPart) {
+    const partWeight = heavyPart.physicalProperties.weight ?? 0;
+    const partAmount = amountOf(heavyPart);
+    findings.push({
+      rule: partWeight > ownLimit ? 'component_heavier_than_parent' : 'amount_exceeds_parent',
+      severity: 'error',
+      field: 'weight',
+      message: `${heavyPart.name} weighs ${fmt(partWeight * partAmount)}${partAmount > 1 ? ' at its recorded amount' : ''}, more than this record as a whole (${fmt(weight)}). Check this weight, or the part's weight or amount.`,
+    });
+  }
+
+  const { total: ownSum, partial: ownPartial } = partsSum(ownParts);
+  const ownRatio = ownSum / weight;
+  if (ownRatio > PARTS_OVER_WARNING_RATIO && ownSum - weight > SCALE_SLACK_G) {
+    const power = ownPartial ? undefined : slipPower(ownRatio);
+    findings.push({
+      rule: 'parts_exceed_parent',
+      severity: ownRatio > PARTS_OVER_ERROR_RATIO ? 'error' : 'warning',
+      field: 'weight',
+      message: `Its parts add up to ${ownPartial ? 'at least ' : ''}${fmt(ownSum)}, ${ownRatio.toFixed(2)} times this weight. Check this weight, or the parts'.`,
+      suggestedG: power === undefined ? undefined : Math.round(weight * 10 ** power * 1e6) / 1e6,
+    });
   }
 
   const namesakes = siblings

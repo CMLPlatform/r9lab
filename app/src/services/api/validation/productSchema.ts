@@ -3,6 +3,7 @@ import { isHttpUrl, isSafeImageUrl } from '@/utils/urlSafety';
 
 export const PRODUCT_NAME_MIN_LENGTH = 2;
 export const PRODUCT_NAME_MAX_LENGTH = 100;
+export const MAX_COMPONENT_AMOUNT = 1_000;
 
 const YOUTUBE_VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 
@@ -92,7 +93,7 @@ export const productSchema = z.object({
   thumbnailUrl: z.string().optional(),
   videos: z.array(videoSchema),
   ownedBy: z.string(),
-  amountInParent: z.number().optional(),
+  amountInParent: z.number().int().min(1).max(MAX_COMPONENT_AMOUNT).optional(),
   weightConfirmed: z.boolean().optional(),
 });
 

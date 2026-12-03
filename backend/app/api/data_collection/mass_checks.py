@@ -145,6 +145,10 @@ def _weight(node: Node) -> float | None:
     return None if weight is None else float(weight)
 
 
+def _finite(value: float | None) -> float | None:
+    return value if value is not None and math.isfinite(value) else None
+
+
 def _grams(value: float) -> str:
     if value < 1:
         return f"{value:.3g} g"
@@ -170,7 +174,7 @@ def parts_sum(node: Node) -> tuple[float, int]:
     return total, missing
 
 
-def _leaf_sum(node: Node, multiplier: int = 1) -> float | None:
+def _leaf_sum(node: Node, multiplier: float = 1.0) -> float | None:
     """Sum every leaf's weight times the amounts up its chain; None if a leaf has no weight."""
     children = _children(node)
     if not children:
@@ -187,7 +191,7 @@ def _leaf_sum(node: Node, multiplier: int = 1) -> float | None:
 
 def _slip_power(ratio: float) -> int | None:
     """The power of ten a ratio sits at (signed), if it is a clean 10, 100 or 1,000 apart."""
-    if ratio <= 0:
+    if not math.isfinite(ratio) or ratio <= 0:
         return None
     log = math.log10(ratio)
     power = round(log)
@@ -226,7 +230,11 @@ def _unit(row: Mapping[str, Any]) -> str:
 
 
 def _is_filler(row: Mapping[str, Any]) -> bool:
-    return row.get("material_id") == FILLER_MATERIAL_ID and row.get("quantity") == FILLER_QUANTITY
+    return (
+        row.get("material_id") == FILLER_MATERIAL_ID
+        and row.get("quantity") == FILLER_QUANTITY
+        and _unit(row) in GRAMS_PER_UNIT
+    )
 
 
 def _normalized_name(name: str) -> str:
@@ -248,7 +256,7 @@ class _Checker:
                 node_name=node.get("name") or "",
                 message=message,
                 confirmed=bool(node.get("weight_confirmed")),
-                **values,
+                **{key: _finite(value) for key, value in values.items()},
             )
         )
 
@@ -297,14 +305,17 @@ class _Checker:
                     node,
                     f"Bill of materials row of 42 {_unit(row)} of material 1: a stand-in, not a "
                     "measurement. It is not counted as mass.",
-                    recorded_g=FILLER_QUANTITY * GRAMS_PER_UNIT.get(_unit(row), 1),
+                    recorded_g=FILLER_QUANTITY * GRAMS_PER_UNIT[_unit(row)],
                 )
 
     def density_check(self, node: Node, weight: float) -> None:
         dims = [float(node.get(key) or 0) for key in ("height_cm", "width_cm", "depth_cm")]
         if weight < MIN_DENSITY_CHECK_WEIGHT_G or min(dims) <= 0:
             return
-        density = weight / math.prod(dims)
+        volume = math.prod(dims)
+        if not math.isfinite(volume) or volume <= 0:
+            return
+        density = weight / volume
         if density > MAX_DENSITY_G_CM3:
             self.add(
                 MassRule.DENSITY_TOO_HIGH,
@@ -324,13 +335,13 @@ class _Checker:
             )
 
     def part_checks(self, node: Node) -> None:
-        parent_weight = _weight(node)
+        parent_weight = _finite(_weight(node))
         children = _children(node)
         if not children or parent_weight is None or parent_weight <= 0:
             return
         limit = parent_weight * (1 + PART_OVER_PARENT_TOLERANCE) + SCALE_SLACK_G
         for child in children:
-            weight = _weight(child)
+            weight = _finite(_weight(child))
             if weight is None or weight <= 0:
                 continue
             amount = _amount(child)
@@ -360,13 +371,23 @@ class _Checker:
     @staticmethod
     def _closing_fix(node: Node, child: Node, parent_weight: float) -> float | None:
         total, missing = parts_sum(node)
-        if missing:
+        if missing or not math.isfinite(total):
             return None
         slip = _decimal_slip(node, parent_weight, total)
         return slip[1] if slip is not None and slip[0] is child else None
 
     def sum_checks(self, node: Node, parent_weight: float) -> None:
         total, missing = parts_sum(node)
+        if not math.isfinite(total):
+            if total > 0:
+                self.add(
+                    MassRule.PARTS_EXCEED_PARENT,
+                    MassSeverity.ERROR,
+                    node,
+                    "The parts exceed the largest weight the system can represent. Check their weights and amounts.",
+                    recorded_g=parent_weight,
+                )
+            return
         # A partial sum is a lower bound: it can show too much, never too little.
         ratio = total / parent_weight
         over = total - parent_weight
@@ -401,7 +422,7 @@ class _Checker:
     def sibling_checks(self, node: Node) -> None:
         groups: dict[str, list[tuple[Node, float]]] = {}
         for child in _children(node):
-            weight = _weight(child)
+            weight = _finite(_weight(child))
             if weight is not None and weight > 0:
                 groups.setdefault(_normalized_name(child.get("name") or ""), []).append((child, weight))
         for members in groups.values():
@@ -470,8 +491,8 @@ def check_product_masses(product: Node) -> MassCheckRead:
     """Run every mass check on one product tree in the export's JSON shape."""
     checker = _Checker()
     checker.walk(product)
-    recorded = _weight(product)
-    leaves = _leaf_sum(product) if _children(product) else None
+    recorded = _finite(_weight(product))
+    leaves = _finite(_leaf_sum(product)) if _children(product) else None
     if recorded and recorded > 0 and leaves is not None:
         ratio = leaves / recorded
         low, high = LEAF_SUM_BAND
@@ -485,11 +506,12 @@ def check_product_masses(product: Node) -> MassCheckRead:
                 reference_g=leaves,
             )
     parts, missing = parts_sum(product) if _children(product) else (None, 0)
+    parts = _finite(parts)
     return MassCheckRead(
         product_id=product.get("id"),
         recorded_g=recorded,
         parts_g=parts,
         parts_missing=missing,
-        gap_g=None if recorded is None or parts is None else recorded - parts,
+        gap_g=None if recorded is None or parts is None else _finite(recorded - parts),
         findings=checker.findings,
     )

@@ -65,13 +65,13 @@ than the whole. Some checks stop the save, others only ask:
 When a decimal slip would explain the gap, the message names the weight that would fit. If the
 weight is right, for example because the parent was weighed without a part, turn on **This weight
 is right**. The save goes through and the record keeps a note that the weight was checked. A new
-weight or amount clears that note. A weight that was already saved never stops a save, so older
-records stay editable.
+weight or amount clears that note. The mass check does not block a save for weights or amounts
+already on the record.
 
 A saved product's Properties section shows a **Mass check** for the whole product: the recorded
 weight, what the parts add up to, the gap, and every check that fails at any level. It also counts
 notes on placeholder names, duplicate names, parts with no weight or no material, and stand-in
-bill-of-materials rows (42 of material 1).
+bill-of-materials rows (42 g or 42 kg of material 1).
 
 The circularity notes ask for three observations. *Disassemblability* is how easily the item comes
 apart and whether doing so damages the parts: tools needed, glued or welded joins, and anything you

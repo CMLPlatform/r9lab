@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from app.api.auth.models import User
-    from app.api.reference_data.models import Material
+    from app.api.reference_data.models import Material, ProductType
     from tests.fixtures.data import ProductGraph
 
 pytestmark = pytest.mark.api
@@ -47,6 +47,25 @@ async def test_mass_check_reports_the_whole_tree(api_client_light: AsyncClient, 
     assert (heavier["severity"], heavier["suggested_g"], heavier["confirmed"]) == ("error", 74.5, False)
     assert by_rule["parts_exceed_parent", "Board assembly"]["severity"] == "error"
     assert by_rule["leaf_sum_mismatch", "Hyperion mesh router"]["severity"] == "warning"
+
+
+async def test_mass_check_uses_type_and_description_to_recognize_materials(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User, db_product_type: ProductType
+) -> None:
+    """A type and a description tag each count as material data, even without a bill of materials."""
+    product = Product(owner_id=db_superuser.id, name="Otter fan", weight_g=30)
+    for name, metadata in (
+        ("Motor", {"product_type_id": db_product_type.id}),
+        ("Housing", {"description": "Reused housing.\nMaterial: ABS"}),
+        ("Grille", {}),
+    ):
+        Product(owner_id=db_superuser.id, name=name, weight_g=10, parent=product, amount_in_parent=1, **metadata)
+    db_session.add(product)
+    await db_session.flush()
+
+    response = await api_client_light.get(f"/v1/products/{product.id}/mass-check")
+    assert response.status_code == status.HTTP_200_OK
+    assert [f["node_name"] for f in response.json()["findings"] if f["rule"] == "leaf_without_material"] == ["Grille"]
 
 
 async def test_mass_check_of_a_component_or_missing_product_is_a_404(

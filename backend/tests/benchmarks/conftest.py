@@ -164,6 +164,7 @@ def product_tree() -> ProductTree:
             product_type_id=product_type.id,
             product_type=product_type,
             weight_g=120.5,
+            weight_confirmed=False,
             height_cm=10.0,
             width_cm=5.0,
             depth_cm=3.0,

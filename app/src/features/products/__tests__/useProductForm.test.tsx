@@ -25,13 +25,21 @@ jest.mock('@/components/base/dialogContext', () => {
   };
 });
 
-const mockBaseProductQuery = jest.fn(() => ({ data: undefined, isLoading: false }) as unknown);
+const mockBaseProductQuery = jest.fn(
+  (_id: unknown) => ({ data: undefined, isLoading: false }) as unknown,
+);
+const mockComponentQuery = jest.fn(
+  (_id: unknown) => ({ data: undefined, isLoading: false }) as unknown,
+);
 
-// Only the base-product query is driven per test; the component query stays empty.
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual<typeof import('@tanstack/react-query')>('@tanstack/react-query'),
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) =>
-    queryKey[0] === 'baseProduct' ? mockBaseProductQuery() : { data: undefined, isLoading: false },
+    queryKey[0] === 'baseProduct'
+      ? mockBaseProductQuery(queryKey[1])
+      : queryKey[0] === 'component'
+        ? mockComponentQuery(queryKey[1])
+        : { data: undefined, isLoading: false },
 }));
 
 jest.mock('@/features/products/queries', () => ({
@@ -41,15 +49,7 @@ jest.mock('@/features/products/queries', () => ({
 }));
 
 jest.mock('@/services/api/products', () => ({
-  newProduct: jest.fn((seed: { name?: string; parentID?: number } = {}) => ({
-    role: typeof seed.parentID === 'number' ? 'component' : 'product',
-    name: seed.name ?? '',
-    parentID: seed.parentID,
-    componentIDs: [],
-    components: [],
-    images: [],
-    videos: [],
-  })),
+  ...jest.requireActual<typeof import('@/services/api/products')>('@/services/api/products'),
 }));
 
 const mockPush = jest.fn();
@@ -66,7 +66,7 @@ const mockProduct = {
   ...baseProduct,
   id: 123,
   brand: 'CircularTech',
-  physicalProperties: { weight: 0, width: 0, height: 0, depth: 0 },
+  physicalProperties: { weight: 100, width: 10, height: 10, depth: 10 },
 } satisfies Product;
 
 const queryClient = new QueryClient({
@@ -80,6 +80,9 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 describe('useProductForm', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockComponentQuery.mockReset();
+    mockComponentQuery.mockReturnValue({ data: undefined, isLoading: false });
+    queryClient.clear();
     (useDeleteProductMutation as jest.Mock).mockReturnValue({
       mutateAsync: jest.fn(async () => undefined),
     });
@@ -137,7 +140,7 @@ describe('useProductForm', () => {
     expect(result.current.editMode).toBe(true);
 
     await act(async () => {
-      result.current.onProductNameChange('Edited Name');
+      result.current.onTypeChange(21);
     });
 
     await act(async () => {
@@ -146,7 +149,7 @@ describe('useProductForm', () => {
 
     expect(mockMutate).toHaveBeenCalledWith(
       expect.objectContaining({
-        product: expect.objectContaining({ name: 'Edited Name' }),
+        product: expect.objectContaining({ productTypeID: 21 }),
         // Updates PATCH: naturally idempotent, no key needed.
         idempotencyKey: undefined,
       }),
@@ -249,6 +252,53 @@ describe('useProductForm', () => {
       }),
     );
   });
+
+  it.each([false, true])(
+    'validates the pending amount and withdraws a previous confirmation (%s)',
+    async (weightConfirmed) => {
+      const component: Product = {
+        ...mockProduct,
+        id: 124,
+        role: 'component',
+        name: 'Motor',
+        parentID: 123,
+        amountInParent: 1,
+        weightConfirmed,
+        physicalProperties: { ...mockProduct.physicalProperties, weight: 30 },
+      };
+      mockBaseProductQuery.mockReturnValue({ data: mockProduct, isLoading: false });
+      mockComponentQuery.mockReturnValue({ data: component, isLoading: false });
+      queryClient.setQueryData(['baseProduct', 123], mockProduct);
+      const mockMutate = jest.fn(async (_vars: SaveProductVariables) => 124);
+      (useSaveProductMutation as jest.Mock).mockReturnValue({ mutateAsync: mockMutate });
+      const { result } = await renderHook(
+        () => useProductForm('124', { role: 'component', initialEditMode: true }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.product.id).toBe(124));
+
+      result.current.amountFlushRef.current = () => 4;
+      await act(async () => {
+        await result.current.saveAndExit();
+      });
+
+      expect(mockMutate).not.toHaveBeenCalled();
+      expect(result.current.product.amountInParent).toBe(4);
+      expect(result.current.product.weightConfirmed).toBe(false);
+      expect(result.current.validationResult.error).toContain('Check the amount or the weight');
+
+      result.current.amountFlushRef.current = () => 3;
+      await act(async () => {
+        await result.current.saveAndExit();
+      });
+      expect(mockMutate).toHaveBeenCalledTimes(1);
+      expect(mockMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          product: expect.objectContaining({ amountInParent: 3, weightConfirmed: false }),
+        }),
+      );
+    },
+  );
 
   it('does not treat a clean form as dirty when the flush ref has no pending draft', async () => {
     const mockMutate = jest.fn(async (_vars: SaveProductVariables) => 123);

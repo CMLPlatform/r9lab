@@ -110,7 +110,7 @@ function commonProductFields(data: ProductMapperPayload, meId?: string) {
       remanufacturability: data.circularity_properties?.remanufacturability ?? null,
     },
     ownerUsername: data.owner_username ?? undefined,
-    weightConfirmed: data.weight_confirmed ?? false,
+    weightConfirmed: data.weight_confirmed,
     componentIDs: (components ?? [])
       .map(({ id }) => Number(id))
       .filter((id) => Number.isFinite(id)),

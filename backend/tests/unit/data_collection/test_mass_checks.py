@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from app.api.common.models.enums import Unit
 from app.api.data_collection.mass_checks import (
     PARTS_OVER_ERROR_RATIO,
     PARTS_OVER_WARNING_RATIO,
@@ -12,6 +13,8 @@ from app.api.data_collection.mass_checks import (
     MassSeverity,
     check_product_masses,
 )
+from app.api.data_collection.models.product import MaterialProductLink, Product
+from app.api.data_collection.presentation.product_export import mass_check_tree
 
 if TYPE_CHECKING:
     from typing import Any
@@ -220,6 +223,13 @@ def test_a_filler_row_is_not_a_material() -> None:
     assert rules == {MassRule.FILLER_BOM_ROW, MassRule.LEAF_WITHOUT_MATERIAL}
 
 
+def test_a_non_mass_material_row_is_not_the_known_stand_in() -> None:
+    """A real material specified by length still counts as a material."""
+    row = {"material_id": 1, "quantity": 42.0, "unit": "cm"}
+    tree = node(1, "Otter fan", 20, part(2, "Shell", 20, product_type_id=None, bill_of_materials=[row]))
+    assert check_product_masses(tree).findings == []
+
+
 def test_warning_and_error_lines_split_the_parts_ratio() -> None:
     """Parts just over the warning line warn; just over the error line block."""
     over = PARTS_OVER_WARNING_RATIO + 0.02
@@ -261,3 +271,79 @@ def test_filler_rows_are_a_data_quality_class() -> None:
     """Filler rows are tagged apart from mass findings, so analyses can drop them as a class."""
     findings = check_product_masses(FILLER_ROWS).findings
     assert [(f.category, f.severity) for f in findings] == [("data_quality", MassSeverity.INFO)] * 2
+
+
+@pytest.mark.parametrize("dimension", [1e-200, 1e200])
+def test_unrepresentable_volumes_do_not_break_the_mass_check(dimension: float) -> None:
+    """Skip a density check if the measured dimensions do not give a representable volume."""
+    report = check_product_masses(node(1, "Otter fan", 10, height_cm=dimension, width_cm=dimension, depth_cm=dimension))
+    assert report.recorded_g == 10
+    assert report.findings == []
+
+
+def test_overflowing_totals_have_a_finite_response_and_a_finding() -> None:
+    """Report an overlarge total without returning a non-finite value in the response."""
+    report = check_product_masses(node(1, "Otter fan", 10, part(2, "Motor", 1e308, amount=10)))
+    assert report.parts_g is None
+    assert report.gap_g is None
+    assert report.parts_missing == 0
+    assert any(f.rule is MassRule.PARTS_EXCEED_PARENT and f.reference_g is None for f in report.findings)
+    assert all(
+        value is None or math.isfinite(value)
+        for finding in report.findings
+        for value in (finding.recorded_g, finding.reference_g, finding.suggested_g)
+    )
+
+
+def test_ratios_that_overflow_do_not_break_sibling_checks() -> None:
+    """An enormous ratio is not a power-of-ten slip and must not stop sibling checks."""
+    tree = node(1, "Otter fan", 100, part(2, "Blade 1", 1e200), part(3, "Blade 2", 1e-200), part(4, "Blade 3", 1e-200))
+    report = check_product_masses(tree)
+    assert not any(f.rule is MassRule.UNIT_SLIP_SIBLINGS for f in report.findings)
+
+
+def test_database_mapper_preserves_the_mass_check_inputs() -> None:
+    """The endpoint and database audit read the same fields as the JSON audit."""
+    product = Product(
+        id=1,
+        name="Otter fan",
+        description="Material: Steel",
+        product_type_id=7,
+        weight_g=50,
+        weight_confirmed=True,
+        amount_in_parent=None,
+        height_cm=1,
+        width_cm=2,
+        depth_cm=4,
+        bill_of_materials=[MaterialProductLink(material_id=5, quantity=0.05, unit=Unit.KILOGRAM)],
+    )
+    child = Product(id=2, name="Motor", amount_in_parent=3)
+    assert mass_check_tree(product, {1: [child]}) == {
+        "id": 1,
+        "name": "Otter fan",
+        "description": "Material: Steel",
+        "product_type_id": 7,
+        "weight_g": 50,
+        "weight_confirmed": True,
+        "amount_in_parent": None,
+        "height_cm": 1,
+        "width_cm": 2,
+        "depth_cm": 4,
+        "bill_of_materials": [{"material_id": 5, "quantity": 0.05, "unit": Unit.KILOGRAM}],
+        "components": [
+            {
+                "id": 2,
+                "name": "Motor",
+                "description": None,
+                "product_type_id": None,
+                "weight_g": None,
+                "weight_confirmed": None,
+                "amount_in_parent": 3,
+                "height_cm": None,
+                "width_cm": None,
+                "depth_cm": None,
+                "bill_of_materials": [],
+                "components": [],
+            }
+        ],
+    }

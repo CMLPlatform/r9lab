@@ -39,7 +39,11 @@ export function MassCheckNotice({
       className="mb-2 gap-1.5 rounded-md border border-border px-3 py-2"
     >
       {findings.map((finding) => (
-        <View key={finding.rule} className="flex-row gap-2" accessibilityLiveRegion="polite">
+        <View
+          key={`${finding.rule}:${finding.message}`}
+          className="flex-row gap-2"
+          accessibilityLiveRegion="polite"
+        >
           <View className="pt-0.5">
             <Icon
               name={finding.severity === 'error' ? 'circle-alert' : 'info'}
