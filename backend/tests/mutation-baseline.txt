@@ -3,6 +3,7 @@
 2 app.api.application.account_erasure.x_erase_user
 16 app.api.application.account_erasure.x_get_or_create_anonymous_user
 15 app.api.application.account_erasure.x_require_erasable_account
+1 app.api.application.repair_reuse.x_search_ifixit_guides
 6 app.api.auth.config.x_normalize_oauth_redirect_uri
 1 app.api.auth.config.x_parse_name_email
 2 app.api.auth.config.xǁAuthSettingsǁ_validate_oauth_state_secret
