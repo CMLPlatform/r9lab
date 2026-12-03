@@ -4,9 +4,10 @@ import { useRouter } from 'expo-router';
 import { HttpResponse, http } from 'msw';
 import ProductComponents from '@/components/product/detail/ProductComponents';
 import { API_URL } from '@/config';
+import { AuthContext } from '@/context/auth';
 import { getBaseProduct } from '@/services/api/products';
 import { saveProduct } from '@/services/api/saving';
-import { baseProduct, renderWithProviders, server } from '@/test-utils/index';
+import { baseProduct, mockUser, renderWithProviders, server } from '@/test-utils/index';
 import type { Product } from '@/types/Product';
 
 const SHOW_MORE_PATTERN = /Show \d+ more/;
@@ -122,7 +123,7 @@ describe('ProductComponents', () => {
 
   it.each([
     { expanded: false, term: 'pArT 9' },
-    { expanded: true, term: '  bEaR  ' },
+    { expanded: true, term: '  pArT 9  ' },
   ])(
     'restores the component list after searching for "$term" (expanded: $expanded)',
     async ({ expanded, term }) => {
@@ -157,14 +158,14 @@ describe('ProductComponents', () => {
       if (expanded) expect(screen.getByText('Part 9')).toBeOnTheScreen();
       else expect(screen.queryByText('Part 9')).toBeNull();
 
-      await fireEvent.changeText(finder, 'bearing');
+      await fireEvent.changeText(finder, 'Part 9');
       await screen.rerender(view(true));
       expect(screen.queryByLabelText('Find direct components')).toBeNull();
       expect(screen.getByLabelText('Duplicate Part 1')).toBeOnTheScreen();
     },
   );
 
-  it('finds a type loaded by disclosure and restores the open branch without fetching other children', async () => {
+  it('searches names regardless of cached types and restores the open branch without other requests', async () => {
     const components = Array.from({ length: 9 }, (_, i) => ({
       id: i + 2,
       parent_id: 1,
@@ -197,14 +198,15 @@ describe('ProductComponents', () => {
         withDialog: true,
       },
     );
-    const finder = screen.getByLabelText('Find direct components');
+    const finder = screen.getByPlaceholderText('Component name');
     await fireEvent.press(screen.getByLabelText('Show components of Motor'));
+    finishRead();
+    expect(await screen.findByText('Rotor')).toBeOnTheScreen();
     await fireEvent.changeText(finder, 'drive');
     expect(screen.getByText('No direct components match')).toBeOnTheScreen();
-    finishRead();
-    expect(await screen.findByText('Drive unit')).toBeOnTheScreen();
-    expect(screen.getByText('Motor')).toBeOnTheScreen();
-    expect(screen.getByText('Rotor')).toBeOnTheScreen();
+    expect(screen.queryByText('Motor')).toBeNull();
+    await fireEvent.changeText(finder, 'Motor');
+    expect(await screen.findByText('Rotor')).toBeOnTheScreen();
     await fireEvent.changeText(finder, 'Part 9');
     expect(screen.getByText('Part 9')).toBeOnTheScreen();
     expect(screen.queryByText('Motor')).toBeNull();
@@ -382,6 +384,7 @@ describe('ProductComponents', () => {
   });
 
   it('duplicates a component row in edit mode, copying the spec fields only', async () => {
+    const user = mockUser();
     const componentProduct: Product = {
       ...baseProduct,
       id: 7,
@@ -399,11 +402,13 @@ describe('ProductComponents', () => {
     };
 
     await renderWithProviders(
-      <ProductComponents
-        product={{ ...baseProduct, components: [componentProduct] }}
-        editMode={true}
-        canEdit
-      />,
+      <AuthContext.Provider value={{ user, isLoading: false, refetch: async () => user }}>
+        <ProductComponents
+          product={{ ...baseProduct, components: [componentProduct] }}
+          editMode={true}
+          canEdit
+        />
+      </AuthContext.Provider>,
       { withDialog: true },
     );
 

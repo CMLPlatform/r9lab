@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { type TextInput, View } from 'react-native';
@@ -9,7 +9,6 @@ import { DisclosureRow } from '@/components/base/DisclosureRow';
 import { useDialog } from '@/components/base/dialogContext';
 import { FADE_ENTER, FADE_EXIT, ROW_MOVE } from '@/components/base/motion';
 import { Searchbar } from '@/components/base/Searchbar';
-import { componentQueryOptions } from '@/features/product-entity/queries';
 import { totalComponentWeight } from '@/features/products/componentWeight';
 import { componentTreeQueryOptions, useSaveProductMutation } from '@/features/products/queries';
 import { newProduct } from '@/services/api/products';
@@ -28,29 +27,6 @@ const VISIBLE_WHEN_COLLAPSED = 5;
 /** Lists up to this many rows in full; beyond it, the first five plus a disclosure. */
 const COLLAPSE_ABOVE = 8;
 const FIND_LABEL = 'Find direct components';
-
-function useDirectComponentRows(components: Product[], term: string, unfilteredCount: number) {
-  // Parent detail carries thin child records. Searching can use a type loaded by a prior
-  // visit or disclosure, including an in-flight one, without requesting other children.
-  const details = useQueries({
-    queries: term
-      ? components.map(({ id }) => ({ ...componentQueryOptions(id), enabled: false }))
-      : [],
-  });
-  const matches = term
-    ? new Set(
-        components.filter((component, index) => {
-          const type = component.productTypeName ?? details[index]?.data?.productTypeName;
-          return component.name.toLowerCase().includes(term) || type?.toLowerCase().includes(term);
-        }),
-      )
-    : undefined;
-  // Keep the unfiltered rows mounted, including any open disclosures inside them.
-  const rows = components.filter(
-    (component, index) => index < unfilteredCount || matches?.has(component),
-  );
-  return { rows, matches };
-}
 
 function ComponentFinder({
   query,
@@ -73,7 +49,7 @@ function ComponentFinder({
       <Searchbar
         ref={inputRef}
         accessibilityLabel={FIND_LABEL}
-        placeholder="Name or type"
+        placeholder="Component name"
         value={query}
         onChangeText={changeQuery}
       />
@@ -146,7 +122,13 @@ export default function ProductComponents({ product, editMode, canEdit }: Props)
   const showSearch = collapsible && !editMode;
   const term = showSearch ? query.trim().toLowerCase() : '';
   const unfilteredCount = collapsible && !expanded ? VISIBLE_WHEN_COLLAPSED : components.length;
-  const { rows, matches } = useDirectComponentRows(components, term, unfilteredCount);
+  const matches = term
+    ? new Set(components.filter((component) => component.name.toLowerCase().includes(term)))
+    : undefined;
+  // Keep the unfiltered rows mounted, including any open disclosures inside them.
+  const rows = components.filter(
+    (component, index) => index < unfilteredCount || matches?.has(component),
+  );
   const hiddenCount = components.length - unfilteredCount;
 
   return (
