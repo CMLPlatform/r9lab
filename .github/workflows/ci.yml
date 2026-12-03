@@ -392,7 +392,7 @@ jobs:
 
       - name: Diff the public schema
         if: steps.label.outputs.skip != 'true' && steps.base.outputs.public == 'true'
-        uses: oasdiff/oasdiff-action/breaking@14ca7009a63c417dfe27b7c44359c4bcccaf8eee # v0.2.1
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
         with:
           base: .api-base/openapi.public.json
           revision: docs/public/api/schemas/openapi.public.json
@@ -402,7 +402,7 @@ jobs:
 
       - name: Diff the device schema
         if: steps.label.outputs.skip != 'true' && steps.base.outputs.device == 'true'
-        uses: oasdiff/oasdiff-action/breaking@14ca7009a63c417dfe27b7c44359c4bcccaf8eee # v0.2.1
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
         with:
           base: .api-base/openapi.device.json
           revision: docs/public/api/schemas/openapi.device.json
@@ -412,7 +412,7 @@ jobs:
 
       - name: Diff the r9cam camera schema
         if: steps.label.outputs.skip != 'true' && steps.base.outputs.r9cam == 'true'
-        uses: oasdiff/oasdiff-action/breaking@14ca7009a63c417dfe27b7c44359c4bcccaf8eee # v0.2.1
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
         with:
           base: .api-base/openapi.r9cam.json
           revision: docs/public/api/schemas/openapi.r9cam.json
@@ -432,7 +432,7 @@ jobs:
           persist-credentials: false
 
       - name: Run gitleaks
-        uses: gacts/gitleaks@4fd785dcdaf557fda64e05b0ae033b8f7d82fb81 # v1.3.3
+        uses: gacts/gitleaks@cefb14c48dd747562cb3de7727c1fdb4001839ec # v1.4.0
         with:
           version: 8.30.1
         env:
@@ -478,7 +478,7 @@ jobs:
           persist-credentials: false
 
       - name: Review dependency changes
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
           # Licences that cannot ship inside an AGPL-3.0-or-later project (GPL-2.0-only
@@ -600,7 +600,7 @@ jobs:
 
       - name: Upload Trivy IaC SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-iac.sarif
 
@@ -629,7 +629,7 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: none
@@ -637,7 +637,7 @@ jobs:
 
       - name: Perform CodeQL analysis
         id: analyze
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
           output: sarif-results
