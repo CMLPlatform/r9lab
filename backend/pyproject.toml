@@ -315,8 +315,14 @@ incompatible-mutable-override = "ignore"
   # Scheduled monthly in .github/workflows/ops.yml; run locally with `just mutation`.
   also_copy                          = [".env.test", "Dockerfile", "alembic", "data/seed", "scripts", "tests"]
   # Script tests read repo-root files outside the mutants copy, and scripts are not mutated
-  # here: `just mutation-release` covers the release script.
-  pytest_add_cli_args_test_selection = ["tests/unit", "tests/integration", "--ignore=tests/unit/scripts"]
+  # here: `just mutation-release` covers the release script. The completeness cases test
+  # reads tests/fixtures/ at the repo root, which the copy does not include.
+  pytest_add_cli_args_test_selection = [
+    "tests/unit",
+    "tests/integration",
+    "--ignore=tests/unit/scripts",
+    "--ignore=tests/integration/db/test_product_completeness.py",
+  ]
   # Log calls only change diagnostics; their mutants would all survive.
   do_not_mutate_patterns             = ['^\s*(logger|logging)\.\w+\(']
   do_not_mutate                      = ["app/__init__.py", "app/__version__.py", "app/main.py"]

@@ -35,6 +35,10 @@ data/cache/*
 # Logs
 logs/*
 
+# Dataset release output (`just release-build`): holds files not yet reviewed
+# for publication
+dist/
+
 # Backups
 backups/*
 
