@@ -103,6 +103,7 @@ CI runs axe scans across `www/`, `docs/`, and `app/`, and accessibility lint on 
 | API specification: `openapi.public.json`, `openapi.device.json`, and client types built from them | [Apache-2.0](LICENSE-APACHE-2.0)                                   |
 | Site content: the writing on the docs site and on r9lab.io (code samples are Apache-2.0) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)          |
 | Curated dataset releases                                                                      | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), planned |
+| Open Repair Data counts in `backend/app/api/application/resources/open_repair_summary.json`, derived from the Open Repair Alliance's data | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 
 **R9lab, the logo, and the wordmark are not licensed by any of the above.** The
 [licensing page](https://docs.r9lab.io/project/licensing/) explains each choice, the RPi camera

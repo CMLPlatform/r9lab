@@ -13,6 +13,13 @@ which repository you found it in.
 | Site content: the writing on the docs site and on [r9lab.io](https://r9lab.io)           | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)                       |
 | Curated dataset releases                                                                 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), planned              |
 
+One file holds other people's data: `backend/app/api/application/resources/open_repair_summary.json`,
+counts per product category derived from [Open Repair Data](https://openrepair.org/open-data/downloads/).
+It stays under that data's licence, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+and never goes into a dataset release. The repair guides on product pages come from iFixit at
+request time under CC BY-NC-SA 3.0; R9lab caches a search for 12 hours and keeps nothing
+longer.
+
 Code samples inside the documentation are **Apache-2.0**, not CC BY: a copied sample lands under
 the same terms as a generated client. Whatever the layer, the R9lab name, logo, and wordmark are
 **not licensed**; see [Names and marks](#names-and-marks) below.
