@@ -1,4 +1,4 @@
-"""Index normalized product model codes, both alone and with the brand.
+"""Add helpers for matching product model codes.
 
 Revision ID: f02c6fbe82cb
 Revises: 6e2b9d4a1c83
@@ -6,7 +6,6 @@ Create Date: 2026-12-03
 
 """
 
-import sqlalchemy as sa
 from alembic import op
 
 revision = "f02c6fbe82cb"
@@ -18,7 +17,7 @@ ROLLBACK_SAFE = True
 
 
 def upgrade() -> None:
-    """Make exact model lookup an indexed alternative to full-text search."""
+    """Define the normalization shared by product lookup and its index."""
     op.execute(
         """
         CREATE FUNCTION public.r9lab_product_lookup_key(value text) RETURNS text
@@ -36,16 +35,9 @@ def upgrade() -> None:
         ]
         """
     )
-    op.create_index(
-        "product_lookup_keys_idx",
-        "product",
-        [sa.text("public.r9lab_product_lookup_keys(brand, model)")],
-        postgresql_using="gin",
-    )
 
 
 def downgrade() -> None:
-    """Remove only the index and its normalizing functions."""
-    op.drop_index("product_lookup_keys_idx", table_name="product")
+    """Remove the helpers after the dependent index has been dropped."""
     op.execute("DROP FUNCTION public.r9lab_product_lookup_keys(text, text)")
     op.execute("DROP FUNCTION public.r9lab_product_lookup_key(text)")

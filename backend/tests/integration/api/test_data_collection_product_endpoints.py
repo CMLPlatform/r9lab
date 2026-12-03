@@ -761,6 +761,24 @@ async def test_product_search_ranks_exact_model_before_terms_in_description(
     assert [item["id"] for item in exported.json()] == [exact.id, near.id]
 
 
+async def test_product_lookup_matches_decomposed_unicode(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User
+) -> None:
+    """Copied Unicode keys match the same product as stored NFC text."""
+    search = "Cafe\u0301VX430"
+    product = Product(owner_id=db_superuser.id, name="Notebook", brand="Café", model="VX-430")
+    near = Product(
+        owner_id=db_superuser.id, name="Notebook Plus", brand="Café", model="VX-431", description=f"See {search}."
+    )
+    db_session.add_all([near, product])
+    await db_session.flush()
+
+    page = await api_client_light.get("/v1/products", params={"search": search, "size": 1})
+
+    assert page.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in page.json()["items"]] == [product.id]
+
+
 async def test_verbatim_product_code_wins_over_normalized_alias(
     api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User
 ) -> None:

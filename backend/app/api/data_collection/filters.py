@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from datetime import datetime  # Runtime import is required for FastAPI filter field definitions
 from typing import Annotated, Any, ClassVar, Literal  # Runtime import required by fastapi-filters get_type_hints
+from unicodedata import normalize
 
 from fastapi_filters import FilterField, FilterOperator
 from pydantic import Field
@@ -138,12 +139,13 @@ class ProductFilter(BaseFilterSet):
         """Match a model code with or without the brand using the identity index."""
         if not self.search:
             return None
+        search = normalize("NFC", self.search)
         keys = func.public.r9lab_product_lookup_keys(Product.brand, Product.model)
-        query_key = func.public.r9lab_product_lookup_key(self.search, type_=Text)
+        query_key = func.public.r9lab_product_lookup_key(search, type_=Text)
         normalized = keys.bool_op("&&")(array([query_key]))
         model = func.trim(Product.model)
         branded_model = func.trim(func.concat_ws(" ", func.trim(Product.brand), model))
-        verbatim_query = func.lower(self.search)
+        verbatim_query = func.lower(search)
         verbatim = or_(func.lower(model) == verbatim_query, func.lower(branded_model) == verbatim_query)
         priority = case((and_(normalized, verbatim), 2), (normalized, 1), else_=0)
         return SearchIdentity(normalized, priority)

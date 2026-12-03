@@ -754,3 +754,43 @@ def test_product_lookup_keys_can_use_the_index_with_full_text_search(migration_h
             connection.exec_driver_sql("RESET enable_seqscan")
     assert any("Bitmap Index Scan on product_lookup_keys_idx" in line for line in plan)
     assert any("Bitmap Index Scan on product_search_vector_idx" in line for line in plan)
+
+
+@pytest.mark.migration
+def test_product_lookup_index_recovers_after_a_concurrent_writer(
+    relab_alembic_config: Config, migration_helper: MigrationHelper
+) -> None:
+    """A concurrent build may time out waiting for an existing writer and must be retryable."""
+    try:
+        command.downgrade(relab_alembic_config, "6e2b9d4a1c83")
+        with (
+            migration_helper.sync_engine.connect().execution_options(isolation_level="READ COMMITTED") as writer,
+            writer.begin(),
+        ):
+            writer.exec_driver_sql("LOCK TABLE public.product IN ROW EXCLUSIVE MODE")
+            with pytest.raises(DBAPIError, match="lock timeout"):
+                command.upgrade(relab_alembic_config, "head")
+
+        assert _index_is_valid(migration_helper, "public.product_lookup_keys_idx") is False
+        assert migration_helper.current_revision() == "f02c6fbe82cb"
+
+        command.upgrade(relab_alembic_config, "head")
+        assert _index_is_valid(migration_helper, "public.product_lookup_keys_idx") is True
+    finally:
+        command.upgrade(relab_alembic_config, "head")
+
+
+@pytest.mark.migration
+def test_product_lookup_index_adopts_a_finished_build_without_its_stamp(
+    relab_alembic_config: Config, migration_helper: MigrationHelper
+) -> None:
+    """A successful concurrent index build commits before the revision stamp."""
+    try:
+        assert _index_is_valid(migration_helper, "public.product_lookup_keys_idx") is True
+        command.stamp(relab_alembic_config, "f02c6fbe82cb")
+
+        command.upgrade(relab_alembic_config, "head")
+        assert migration_helper.current_revision() == "e76fa9b901dc"
+        assert _index_is_valid(migration_helper, "public.product_lookup_keys_idx") is True
+    finally:
+        command.upgrade(relab_alembic_config, "head")
