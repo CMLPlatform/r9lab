@@ -145,6 +145,26 @@ test.describe('Accessibility', () => {
     expect(await seriousViolations(page)).toEqual([]);
   });
 
+  // The repair card loads after the page, so the scan above can miss it. Whether iFixit
+  // answers or not, the card names its blocks as headings nested under its section.
+  test('the loaded repair card has no serious a11y violations and nested headings', async ({
+    page,
+  }) => {
+    await reachProductsPage(page);
+    await openSeededProductFromProductsPage(page);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'Repair and reuse', level: 2 })).toBeVisible();
+    await expect(main.getByText(/It is not part of this record/)).toBeVisible({ timeout: 15_000 });
+    await expect(
+      main.getByRole('heading', { name: 'Repair guides on iFixit', level: 3 }),
+    ).toBeVisible();
+    // The seeded laptop's type matches an Open Repair category with end-of-life barriers.
+    await expect(
+      main.getByRole('heading', { name: 'Why repairs ended (end of life)', level: 4 }),
+    ).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
   // Authenticated: the preferences radios (theme, profile visibility) render as
   // plain Views, so their state and grouping only exist if the component spells
   // out aria-checked / role=radiogroup: react-native-web drops accessibilityState.
