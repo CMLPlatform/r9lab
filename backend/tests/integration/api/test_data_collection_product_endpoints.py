@@ -722,3 +722,60 @@ async def test_delete_product_with_components(
     assert await db_session.get(Product, product_id) is None
     for component_id in component_ids:
         assert await db_session.get(Product, component_id) is None
+
+
+@pytest.mark.parametrize(
+    "search", ["Northstar VX-430", "northstar VX 430", "VX-430", "VX430", "northstarVX430", "VX\u2011430"]
+)
+async def test_product_search_ranks_exact_model_before_terms_in_description(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User, search: str
+) -> None:
+    """An exact model takes the first page even when another record repeats the query."""
+    exact = Product(owner_id=db_superuser.id, name="Notebook", brand="Northstar", model="VX-430")
+    near = Product(
+        owner_id=db_superuser.id,
+        name="Notebook Plus",
+        brand="Northstar",
+        model="VX-431",
+        description="Northstar VX-430, VX430, NorthstarVX430 and VX 430 are all older notebook models. " * 3,
+    )
+    db_session.add_all([near, exact])
+    await db_session.flush()
+
+    page = await api_client_light.get("/v1/products", params={"search": search, "size": 1})
+
+    assert page.status_code == status.HTTP_200_OK
+    assert page.json()["total"] == 2
+    assert [item["id"] for item in page.json()["items"]] == [exact.id]
+
+    next_page = await api_client_light.get("/v1/products", params={"search": search, "size": 1, "page": 2})
+    assert next_page.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in next_page.json()["items"]] == [near.id]
+
+    sorted_page = await api_client_light.get("/v1/products", params={"search": search, "size": 1, "order_by": "-name"})
+    assert sorted_page.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in sorted_page.json()["items"]] == [near.id]
+
+    exported = await api_client_light.get("/v1/products/export", params={"search": search, "format": "json"})
+    assert exported.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in exported.json()] == [exact.id, near.id]
+
+
+async def test_verbatim_product_code_wins_over_normalized_alias(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User
+) -> None:
+    """A variant differing only in hyphen placement is still a different model."""
+    alias = Product(owner_id=db_superuser.id, name="Notebook Plus", brand="Northstar", model="VX-430")
+    exact = Product(owner_id=db_superuser.id, name="Notebook", brand="Northstar", model="VX4-30")
+    not_equivalent = Product(owner_id=db_superuser.id, name="Notebook Pro", brand="Northstar", model="VX4-30+")
+    db_session.add_all([alias, exact, not_equivalent])
+    await db_session.flush()
+
+    for query in ("VX4-30", "Northstar VX4-30"):
+        response = await api_client_light.get("/v1/products", params={"search": query})
+        assert response.status_code == status.HTTP_200_OK
+        assert [item["id"] for item in response.json()["items"]][:2] == [exact.id, alias.id]
+
+    plus = await api_client_light.get("/v1/products", params={"search": "VX4-30+"})
+    assert plus.status_code == status.HTTP_200_OK
+    assert plus.json()["items"][0]["id"] == not_equivalent.id

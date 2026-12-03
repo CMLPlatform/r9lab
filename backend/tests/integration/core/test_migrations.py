@@ -10,12 +10,15 @@ from typing import TYPE_CHECKING
 import pytest
 from alembic import command
 from psycopg.errors import InsufficientPrivilege
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.schema import CreateIndex
 
+from app.api.common.crud.filtering import apply_filter
 from app.api.common.models.base import Base
+from app.api.data_collection.filters import ProductFilter
+from app.api.data_collection.models.product import Product
 from app.core.model_registry import load_models
 
 if TYPE_CHECKING:
@@ -173,6 +176,7 @@ def test_downgrade_refuses_to_drop_recorded_edit_history(
     relab_alembic_config: Config, migration_helper: MigrationHelper
 ) -> None:
     """With revisions recorded, stepping below the history table raises and keeps them."""
+    head = migration_helper.current_revision()
     migration_helper.execute_sql(
         'INSERT INTO "user" (id, email, email_canonical, hashed_password, is_active, is_superuser, is_verified,'
         " mfa_enabled) VALUES ('00000000-0000-4000-8000-0000000b0001', 'history@example.com',"
@@ -193,7 +197,7 @@ def test_downgrade_refuses_to_drop_recorded_edit_history(
         migration_helper.execute_sql("DELETE FROM \"user\" WHERE email = 'history@example.com'")
         command.upgrade(relab_alembic_config, "head")
 
-    assert migration_helper.current_revision() == "6e2b9d4a1c83"
+    assert migration_helper.current_revision() == head
 
 
 @pytest.mark.migration
@@ -735,3 +739,18 @@ def test_anonymous_account_rename_renames_a_lone_old_row_and_reverts(
     finally:
         migration_helper.execute_sql("DELETE FROM \"user\" WHERE id = '00000000-0000-4000-8000-00000000a001'")
         command.upgrade(relab_alembic_config, "head")
+
+
+@pytest.mark.migration
+def test_product_lookup_keys_can_use_the_index_with_full_text_search(migration_helper: MigrationHelper) -> None:
+    """The indexed exact lookup must not force a scan of all products in the OR."""
+    statement = apply_filter(select(Product), ProductFilter().with_search("northstar vx430"))
+    with migration_helper.sync_engine.connect() as connection:
+        sql = statement.with_only_columns(Product.id).order_by(None).compile(dialect=connection.dialect)
+        connection.exec_driver_sql("SET enable_seqscan = off")
+        try:
+            plan = connection.exec_driver_sql(f"EXPLAIN {sql}", dict(sql.params)).scalars().all()
+        finally:
+            connection.exec_driver_sql("RESET enable_seqscan")
+    assert any("Bitmap Index Scan on product_lookup_keys_idx" in line for line in plan)
+    assert any("Bitmap Index Scan on product_search_vector_idx" in line for line in plan)

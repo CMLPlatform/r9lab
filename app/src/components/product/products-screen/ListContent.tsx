@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { Card } from '@/components/base/Card';
 import { FADE_ENTER } from '@/components/base/motion';
@@ -47,6 +48,7 @@ type ProductsListContentProps = {
   isAuthenticated: boolean;
   /** The fetch failed: the error banner speaks, so the empty copy would contradict it. */
   hasError: boolean;
+  onClearFilters: () => void;
   onScroll: FlatListProps<Product>['onScroll'];
   onRefresh: () => Promise<unknown>;
   onFetchNextPage: () => void;
@@ -101,6 +103,7 @@ export function ProductsListContent({
   isFiltered,
   isAuthenticated,
   hasError,
+  onClearFilters,
   onScroll,
   onRefresh,
   onFetchNextPage,
@@ -190,7 +193,28 @@ export function ProductsListContent({
         contentContainerStyle={{ paddingBottom: listBottomInset, flexGrow: 1 }}
         ListFooterComponent={listFooter}
         ListEmptyComponent={
-          hasError ? null : (
+          hasError ? null : searchQuery.trim() || isFiltered ? (
+            <View className="items-center gap-3 p-6" testID="products-empty-state">
+              <AppText accessibilityLiveRegion="polite" className="text-center">
+                {searchQuery.trim().length === 1
+                  ? `Type at least ${MIN_SEARCH_LENGTH} characters to search.`
+                  : searchQuery.trim()
+                    ? isFiltered
+                      ? 'No products match this search and these filters.'
+                      : 'No products match your search.'
+                    : 'No products match these filters.'}
+              </AppText>
+              {isFiltered ? (
+                <AppButton variant="outline" onPress={onClearFilters}>
+                  Clear filters
+                </AppButton>
+              ) : searchQuery.trim().length >= MIN_SEARCH_LENGTH ? (
+                <AppText className="text-center" style={styles.emptyStateText}>
+                  Try a brand or model number.
+                </AppText>
+              ) : null}
+            </View>
+          ) : (
             <View className="flex-1 items-center justify-center p-5" testID="products-empty-state">
               <StaticBackground scrim={theme.tokens.overlay.hero} />
               {/* Decorative: expo-image drops an empty alt, so hide the subtree. */}
@@ -206,13 +230,7 @@ export function ProductsListContent({
                   contentFit="contain"
                 />
               </View>
-              {searchQuery && searchQuery.trim().length < MIN_SEARCH_LENGTH ? (
-                <AppText>Type at least {MIN_SEARCH_LENGTH} characters to search.</AppText>
-              ) : searchQuery ? (
-                <AppText>No products match your search.</AppText>
-              ) : isFiltered ? (
-                <AppText>No products match these filters.</AppText>
-              ) : !isAuthenticated ? (
+              {!isAuthenticated ? (
                 <AppText>No products available yet. Sign in to add your own.</AppText>
               ) : filterMode === 'mine' ? (
                 <AppText className="text-center" style={styles.emptyStateText}>

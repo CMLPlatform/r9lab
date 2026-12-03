@@ -18,11 +18,21 @@ Example:
             return [cast("SearchableColumn", MyModel.name)]
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, func, or_
 
 type SearchableColumn = Any  # Column-like; typed loosely to avoid SA import coupling
+
+
+@dataclass(frozen=True)
+class SearchIdentity:
+    """An indexed eligibility clause and its relevance tier."""
+
+    matches: ColumnElement[bool]
+    priority: ColumnElement[int]
+
 
 # ``english`` plus the unaccent filter, created by migration a9c2e4f60b18; the
 # generated ``search_vector`` columns use the same one, which is what makes a
@@ -76,8 +86,14 @@ def build_contains_clause(search: str, *columns: SearchableColumn) -> ColumnElem
     return or_(*[column.ilike(pattern, escape=LIKE_ESCAPE_CHAR) for column in columns])
 
 
-def apply_ts_rank_ordering(query: Select[Any], search_vector_col: ColumnElement[Any], search: str) -> Select[Any]:
-    """Order *query* by ``ts_rank`` DESC, safe for use with ``SELECT DISTINCT``.
+def apply_ts_rank_ordering(
+    query: Select[Any],
+    search_vector_col: ColumnElement[Any],
+    search: str,
+    *,
+    identity: SearchIdentity | None = None,
+) -> Select[Any]:
+    """Rank exact identities first, then text relevance, with ``SELECT DISTINCT`` support.
 
     Postgres requires that every ORDER BY expression under ``SELECT DISTINCT``
     appears in the select list. We label the rank expression and add it to the
@@ -86,4 +102,7 @@ def apply_ts_rank_ordering(query: Select[Any], search_vector_col: ColumnElement[
     duplicate rows share the same rank and ``DISTINCT`` still collapses them.
     """
     rank = func.ts_rank(search_vector_col, func.websearch_to_tsquery(TEXT_SEARCH_CONFIG, search)).label("ts_rank_score")
+    if identity is not None:
+        identity_rank = identity.priority.label("exact_search_match")
+        query = query.add_columns(identity_rank).order_by(identity_rank.desc())
     return query.add_columns(rank).order_by(rank.desc())

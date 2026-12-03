@@ -6,12 +6,13 @@ from typing import Annotated, Any, ClassVar, Literal  # Runtime import required 
 
 from fastapi_filters import FilterField, FilterOperator
 from pydantic import Field
-from sqlalchemy import ColumnElement, Select, asc, desc, exists, func, select
+from sqlalchemy import ColumnElement, Select, Text, and_, asc, case, desc, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.orm import aliased
 
 from app.api.common.crud.filtering import BaseFilterSet, RelationshipFilterJoin, filter_field
 from app.api.common.sa_typing import column_expr
-from app.api.common.search_utils import build_text_search_clause
+from app.api.common.search_utils import SearchIdentity, build_text_search_clause
 from app.api.common.validation import normalize_bounded_query_text
 from app.api.data_collection.models.product import MaterialProductLink, Product
 from app.api.reference_data.models import Material, ProductType
@@ -132,6 +133,20 @@ class ProductFilter(BaseFilterSet):
     def search_vector_column(cls) -> ColumnElement[Any]:
         """Return the product search-vector column."""
         return column_expr(Product.search_vector)
+
+    def search_identity(self) -> SearchIdentity | None:
+        """Match a model code with or without the brand using the identity index."""
+        if not self.search:
+            return None
+        keys = func.public.r9lab_product_lookup_keys(Product.brand, Product.model)
+        query_key = func.public.r9lab_product_lookup_key(self.search, type_=Text)
+        normalized = keys.bool_op("&&")(array([query_key]))
+        model = func.trim(Product.model)
+        branded_model = func.trim(func.concat_ws(" ", func.trim(Product.brand), model))
+        verbatim_query = func.lower(self.search)
+        verbatim = or_(func.lower(model) == verbatim_query, func.lower(branded_model) == verbatim_query)
+        priority = case((and_(normalized, verbatim), 2), (normalized, 1), else_=0)
+        return SearchIdentity(normalized, priority)
 
     @classmethod
     def trigram_columns(cls) -> list[Any]:
