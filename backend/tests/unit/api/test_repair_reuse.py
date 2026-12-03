@@ -136,6 +136,9 @@ def _found(title: str, device: str | None) -> IfixitGuideRead:
         (_found("Acme Phone 12 Pro Screen Replacement", "Acme Phone 12 Pro"), "Acme Phone 12 Pro", "Acme", True),
         (_found("Example Kettle 4 Hinge", "Example Kettle 4"), "Example Kettle 3", None, False),
         (_found("Example Kettle 3+ Hinge", "Example Kettle 3+"), "Example Kettle 3", None, False),
+        (_found("Battery replacement", "Kettle"), "Kettle", None, True),
+        (_found("Kettle", "Kettle"), "Kettle", None, True),
+        (_found("Other device", None), "Northstar", "Northstar", False),
         # No device: the title decides.
         (_found("Example Kettle 3000 Teardown", None), "Example Kettle 3000", None, True),
     ],
@@ -199,6 +202,12 @@ def test_relevant_guides_allow_the_same_model_with_provider_spelling(device: str
     assert relevant_guides([guide], query="Series", brand="Northstar", model="Series 7+") == [guide]
 
 
+def test_relevant_guides_reject_a_model_without_identifying_words() -> None:
+    """A placeholder model and a placeholder device category are not a match."""
+    guide = _found("Hinge replacement", "???")
+    assert relevant_guides([guide], query="Series", brand=None, model="...") == []
+
+
 async def test_search_does_not_read_or_write_the_shared_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     """Deployments can put the shared cache on durable Redis."""
 
@@ -215,7 +224,8 @@ async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
     """Wiki pages and off-site URLs are dropped; empty author and difficulty become None."""
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), seen) as client:
-        guides = await search_ifixit_guides("Example Kettle 3000", http_client=client)
+        client.timeout = httpx.Timeout(30.0)
+        guides = await search_ifixit_guides("Example Kettle/3000", http_client=client)
 
     assert [guide.title for guide in guides] == [
         "Example Kettle 3000 Switch Replacement",
@@ -223,10 +233,13 @@ async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
         "Yellow Light of Death Repair",
     ]
     assert guides[0].author == "Ada Example"
+    assert guides[0].difficulty == "Moderate"
     assert guides[1].author is None
     assert guides[1].difficulty is None
-    assert seen[0].url.raw_path.startswith(b"/api/2.0/search/Example%20Kettle%203000?")
+    assert seen[0].url.raw_path.startswith(b"/api/2.0/search/Example%20Kettle%2F3000?")
     assert seen[0].url.params["filter"] == "guide"
+    assert seen[0].url.params["limit"] == "5"
+    assert seen[0].extensions["timeout"] == dict.fromkeys(("connect", "read", "write", "pool"), 5.0)
     assert seen[0].headers["User-Agent"] == "r9lab-backend"
 
 
@@ -258,7 +271,7 @@ async def test_search_reports_an_unreadable_response_as_unavailable(body: bytes)
     """A 200 that is not a search response raises the error the endpoint handles, not a 500."""
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(200, content=body, request=request), seen) as client:
-        with pytest.raises(IfixitUnavailableError):
+        with pytest.raises(IfixitUnavailableError, match=r"^iFixit sent a search response R9lab cannot read$"):
             await search_ifixit_guides("Example Kettle 3000", http_client=client)
         # It also pauses searching, as a challenge page in place of JSON usually means a block.
         with pytest.raises(IfixitUnavailableError):
@@ -319,6 +332,43 @@ async def test_ifixit_cache_evicts_at_its_bound_and_expires_unused_entries(monke
     assert not repair_reuse._cached_ifixit_guides
 
 
+async def test_ifixit_cache_misses_at_the_exact_expiry_before_the_timer_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pending timer does not make an expired result fresh again."""
+    loop = asyncio.get_running_loop()
+    expiry = loop.call_later(300, lambda: None)
+    query = "Kettle"
+    repair_reuse._cached_ifixit_guides[query] = ([], expiry)
+    fake_loop = SimpleNamespace(time=expiry.when, call_later=loop.call_later)
+    monkeypatch.setattr(repair_reuse, "asyncio", SimpleNamespace(get_running_loop=lambda: fake_loop))
+    async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), []) as client:
+        assert await search_ifixit_guides(query, http_client=client)
+
+    assert expiry.cancelled()
+
+
+async def test_ifixit_cache_replaces_the_timer_for_concurrent_misses() -> None:
+    """An earlier result cannot expire a newer result for the same query."""
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        if not started.is_set():
+            started.set()
+            await release.wait()
+        return httpx.Response(200, json=FICTIONAL_SEARCH, request=request)
+
+    async with create_http_client(transport=httpx.MockTransport(reply)) as client:
+        first = asyncio.create_task(search_ifixit_guides("Kettle", http_client=client))
+        await started.wait()
+        await search_ifixit_guides("Kettle", http_client=client)
+        earlier_timer = repair_reuse._cached_ifixit_guides["Kettle"][1]
+        release.set()
+        await first
+
+    assert earlier_timer.cancelled()
+    assert not repair_reuse._cached_ifixit_guides["Kettle"][1].cancelled()
+
+
 async def test_throttle_spaces_calls() -> None:
     """Two calls through the throttle are at least its interval apart."""
     throttle = _Throttle(0.05, max_wait=1.0)
@@ -365,7 +415,7 @@ async def test_a_pause_stops_calls_already_waiting_for_their_slot() -> None:
     waiting = asyncio.create_task(throttle.wait())
     await asyncio.sleep(0)
     throttle.pause(60)
-    with pytest.raises(IfixitUnavailableError):
+    with pytest.raises(IfixitUnavailableError, match=r"^holding off after an iFixit failure$"):
         await waiting
 
 

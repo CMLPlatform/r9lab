@@ -242,7 +242,7 @@ async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[
     await _ifixit_throttle.wait()
     try:
         response = await http_client.get(
-            f"{IFIXIT_SEARCH_URL}{quote(query, safe='')}",
+            f"{IFIXIT_SEARCH_URL}{quote(query, safe=b'')}",
             params={"filter": "guide", "limit": IFIXIT_GUIDE_LIMIT},
             timeout=5.0,
         )
@@ -274,7 +274,7 @@ async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[
         previous[1].cancel()
     if len(_cached_ifixit_guides) >= IFIXIT_CACHE_LIMIT:
         _cached_ifixit_guides.pop(next(iter(_cached_ifixit_guides)))[1].cancel()
-    expiry = loop.call_later(IFIXIT_CACHE_SECONDS, _cached_ifixit_guides.pop, query, None)
+    expiry = loop.call_later(IFIXIT_CACHE_SECONDS, _cached_ifixit_guides.pop, query)
     _cached_ifixit_guides[query] = guides, expiry
     return guides
 
@@ -292,7 +292,9 @@ class _IfixitSearchResponse(BaseModel):
     results: list[_IfixitSearchResult] = []
 
 
-def _device_words(text: str) -> tuple[str, ...]:
+def _device_words(text: str | None) -> tuple[str, ...]:
+    if not text:
+        return ()
     # iFixit can spell the same variant "7+" in the title and "7 Plus" in the category.
     return tuple(re.findall(r"\w+\+?", re.sub(r"\s+(?:plus\b|\+)", "+", _name_key(text))))
 
@@ -301,7 +303,7 @@ def relevant_guides(
     guides: list[IfixitGuideRead], *, query: str, brand: str | None, model: str | None = None
 ) -> list[IfixitGuideRead]:
     """Require the model in the device category when known, or filter by all query words."""
-    brand_words = _device_words(brand or "")
+    brand_words = _device_words(brand)
 
     def without_brand(text: str) -> tuple[str, ...]:
         words = _device_words(text)
@@ -314,7 +316,11 @@ def relevant_guides(
         return [guide for guide in guides if guide.device and without_brand(guide.device) == wanted] if wanted else []
 
     wanted_words = set(without_brand(query))
-    return [guide for guide in guides if wanted_words <= set(_device_words(f"{guide.device or ''} {guide.title}"))]
+    return [
+        guide
+        for guide in guides
+        if wanted_words <= (set(_device_words(guide.device)) | set(_device_words(guide.title)))
+    ]
 
 
 def ifixit_queries(*, brand: str | None, model: str | None, name: str | None, product_type: str | None) -> list[str]:
