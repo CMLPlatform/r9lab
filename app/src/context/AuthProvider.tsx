@@ -1,4 +1,4 @@
-import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useIsRestoring, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { CenteredSpinner } from '@/components/base/CenteredSpinner';
@@ -18,6 +18,17 @@ import type { User } from '@/types/User';
 import { logError } from '@/utils/logging';
 import { AuthContext } from './auth';
 
+function discardAccountData(queryClient: QueryClient) {
+  const discarded = queryClient
+    .getMutationCache()
+    .getAll()
+    .filter((mutation) => mutation.state.isPaused).length;
+  if (discarded > 0) announceDiscardedQueuedItems(discarded);
+  queryClient.clear();
+  forgetSavedVersions();
+  void clearPersistedUserData();
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | undefined>(undefined);
   const [initializing, setInitializing] = useState(true);
@@ -27,6 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isLoading = isRestoring || initializing || viewerCheck !== undefined;
   const queryClient = useQueryClient();
   const prevUserIdRef = useRef<string | undefined>(undefined);
+  const lastAccountIdRef = useRef<string | undefined>(undefined);
 
   const viewerChange = useRef(0);
 
@@ -40,16 +52,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const previousId = prevUserIdRef.current;
         if (previousId !== viewer?.id) {
           if (previousId !== undefined) {
-            const discarded = queryClient
-              .getMutationCache()
-              .getAll()
-              .filter((mutation) => mutation.state.isPaused).length;
-            if (discarded > 0) announceDiscardedQueuedItems(discarded);
-            // Drop old caches and mounted drafts before the new viewer can render them.
-            queryClient.clear();
-            forgetSavedVersions();
-            void clearPersistedUserData();
-            setViewerScope((scope) => scope + 1);
+            // Drop old caches before the new viewer can render them.
+            discardAccountData(queryClient);
           } else {
             // The ownedBy mapping in cached products can change at sign-in.
             void queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -57,6 +61,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             void queryClient.invalidateQueries({ queryKey: ['component'] });
           }
           prevUserIdRef.current = viewer?.id;
+        }
+        if (viewer) {
+          const lastAccountId = lastAccountIdRef.current;
+          if (lastAccountId && lastAccountId !== viewer.id) {
+            // Remount stale drafts for a new account, without interrupting sign-out navigation.
+            setViewerScope((scope) => scope + 1);
+          }
+          lastAccountIdRef.current = viewer.id;
         }
         setWebCatalogViewer(viewer?.id);
         setUser(viewer);
@@ -70,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isRestoring) return;
     prevUserIdRef.current = getWebCatalogViewer() ?? undefined;
+    lastAccountIdRef.current = prevUserIdRef.current;
     let mounted = true;
     const initializeAuth = async (changedSession?: boolean) => {
       if (changedSession === true && !hasWebSessionFlag()) return;
