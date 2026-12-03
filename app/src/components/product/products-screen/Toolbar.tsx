@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
-import { useCallback, useRef } from 'react';
-import { AccessibilityInfo, Platform, type TextInput, View } from 'react-native';
+import { useCallback } from 'react';
+import { type TextInput, View } from 'react-native';
 import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { VARIANT_FOREGROUND_COLOR } from '@/components/base/appButtonVariants';
@@ -10,6 +10,7 @@ import { useAppTheme } from '@/theme/appThemeContext';
 
 type ProductsSearchToolbarProps = {
   searchRef?: RefObject<TextInput | null>;
+  filtersRef?: RefObject<View | null>;
   searchQuery: string;
   debouncedSearchQuery: string;
   isFetching: boolean;
@@ -25,6 +26,7 @@ type ProductsSearchToolbarProps = {
 /** Search plus one disclosure that opens the sort/filter chip row. */
 export function ProductsSearchToolbar({
   searchRef,
+  filtersRef,
   searchQuery,
   debouncedSearchQuery,
   isFetching,
@@ -39,16 +41,6 @@ export function ProductsSearchToolbar({
   const { colors } = useAppTheme();
   const filterVariant = activeFilterCount > 0 ? 'tonal' : 'ghost';
   const filterForeground = VARIANT_FOREGROUND_COLOR[filterVariant](colors);
-  const toggleRef = useRef<View>(null);
-  const clearFilters = useCallback(() => {
-    // The clear button disappears after the URL updates.
-    const toggle = toggleRef.current;
-    if (toggle) {
-      if (Platform.OS === 'web') toggle.focus();
-      else AccessibilityInfo.sendAccessibilityEvent(toggle, 'focus');
-    }
-    onClearFilters();
-  }, [onClearFilters]);
   const handleSearchChange = useCallback(
     (text: string) => {
       onSearchChange(text);
@@ -72,7 +64,7 @@ export function ProductsSearchToolbar({
           style={{ flex: 1 }}
         />
         <AppButton
-          ref={toggleRef}
+          ref={filtersRef}
           variant={filterVariant}
           className="px-3"
           onPress={onToggleFilters}
@@ -92,7 +84,7 @@ export function ProductsSearchToolbar({
           <AppText variant="caption" className="flex-1 text-muted-foreground">
             Filtered by {filterSummary}
           </AppText>
-          <AppButton variant="ghost" onPress={clearFilters}>
+          <AppButton variant="ghost" onPress={onClearFilters}>
             Clear filters
           </AppButton>
         </View>

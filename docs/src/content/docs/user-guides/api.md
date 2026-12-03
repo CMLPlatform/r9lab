@@ -81,6 +81,10 @@ all. Dates and measurements take ranges, such as `created_at[ge]=2026-01-01T00:0
   to 1. `completeness[ge]=1` keeps complete records; `completeness[ge]=0.5` keeps those at least
   half done. Like `recommended_rank`, its weights can change between releases.
 
+With `search` and no explicit `order_by`, model codes (on their own or with the brand) rank
+ahead of words found only in the description. An exact spelling sorts before matches that
+differ only in spaces or hyphens.
+
 ## Exporting products
 
 To analyse a set of products in a spreadsheet or in Python, export them instead of paging through

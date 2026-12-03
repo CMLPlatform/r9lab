@@ -42,13 +42,13 @@ a {
   text-underline-offset: 0.18em;
 }
 
-a:hover {
-  color: var(--color-primary-strong);
-}
-
 p a,
 li a {
   text-decoration: underline;
+}
+
+a:hover {
+  color: var(--color-primary-strong);
 }
 
 img {

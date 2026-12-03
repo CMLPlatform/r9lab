@@ -238,6 +238,7 @@ jest.mock('@/features/products/queries', () => {
 const mockProductsInfiniteQueryOptions = jest.mocked(productsInfiniteQueryOptions);
 
 const FILTERS_TOGGLE_PATTERN = /^Filters/;
+const FILTER_SUMMARY_PATTERN = /^Filtered by/;
 
 // ─── Setup ────────────────────────────────────────────────────────────────────
 
@@ -350,7 +351,7 @@ describe('Products screen', () => {
     });
     await renderProducts();
     expect(await screen.findByLabelText('Clear Tablet computer filter')).toBeOnTheScreen();
-    expect(screen.queryByText('Clear filters')).toBeNull();
+    expect(screen.queryByText(FILTER_SUMMARY_PATTERN)).toBeNull();
     await fireEvent.press(screen.getByLabelText('Filters, 7 active'));
     expect(
       screen.getByText(
@@ -359,7 +360,8 @@ describe('Products screen', () => {
     ).toBeOnTheScreen();
     expect(screen.queryByLabelText('Clear Tablet computer filter')).toBeNull();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
+    // The toolbar's button; the empty list below has its own.
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
     expect(mockSetParams.mock.calls).toStrictEqual([
       [
         {
@@ -447,6 +449,25 @@ describe('Products screen', () => {
     await fireEvent.changeText(screen.getByPlaceholderText('Search products'), '');
 
     expect(mockSetParams).toHaveBeenCalledWith({ q: undefined });
+  });
+
+  it('clears product filters without resetting the search or explicit sort', async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      q: 'VX430',
+      sort: '-name',
+      days: '7',
+      brands: 'Northstar',
+    });
+    await renderProducts();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Clear filters' }));
+
+    expect(mockSetParams).toHaveBeenLastCalledWith({
+      days: undefined,
+      brands: undefined,
+      types: undefined,
+      components: undefined,
+      complete: undefined,
+    });
   });
 
   it('resets page to 1 when sort changes (colocated in onPress)', async () => {

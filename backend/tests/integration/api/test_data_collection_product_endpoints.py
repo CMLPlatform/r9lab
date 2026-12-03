@@ -8,6 +8,7 @@ import pytest
 from fastapi import status
 from sqlalchemy import select, text, update
 
+from app.api.data_collection.filters import ProductFilter
 from app.api.data_collection.models.product import Product
 from app.api.file_storage.models import Image, MediaParentType
 from app.api.reference_data.models import Material, ProductType
@@ -741,3 +742,126 @@ async def test_delete_product_with_components(
     assert await db_session.get(Product, product_id) is None
     for component_id in component_ids:
         assert await db_session.get(Product, component_id) is None
+
+
+@pytest.mark.parametrize(
+    "search", ["Northstar VX-430", "northstar VX 430", "VX-430", "VX430", "northstarVX430", "VX\u2011430"]
+)
+async def test_product_search_ranks_exact_model_before_terms_in_description(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User, search: str
+) -> None:
+    """An exact model takes the first page even when another record repeats the query."""
+    exact = Product(owner_id=db_superuser.id, name="Notebook", brand="Northstar", model="VX-430")
+    near = Product(
+        owner_id=db_superuser.id,
+        name="Notebook Plus",
+        brand="Northstar",
+        model="VX-431",
+        description="Northstar VX-430, VX430, NorthstarVX430 and VX 430 are all older notebook models. " * 3,
+    )
+    db_session.add_all([near, exact])
+    await db_session.flush()
+
+    page = await api_client_light.get("/v1/products", params={"search": search, "size": 1})
+
+    assert page.status_code == status.HTTP_200_OK
+    assert page.json()["total"] == 2
+    assert [item["id"] for item in page.json()["items"]] == [exact.id]
+
+    next_page = await api_client_light.get("/v1/products", params={"search": search, "size": 1, "page": 2})
+    assert next_page.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in next_page.json()["items"]] == [near.id]
+
+    sorted_page = await api_client_light.get("/v1/products", params={"search": search, "size": 1, "order_by": "-name"})
+    assert sorted_page.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in sorted_page.json()["items"]] == [near.id]
+
+    exported = await api_client_light.get("/v1/products/export", params={"search": search, "format": "json"})
+    assert exported.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in exported.json()] == [exact.id, near.id]
+
+
+@pytest.mark.parametrize(
+    ("brand", "model", "search"),
+    [
+        ("Café", "VX-430", "Cafe\u0301VX430"),
+        ("Cafe\u0301", "VX-430", "CaféVX430"),
+        ("Northstar", "VX-Re\u0301-430", "VXRé430"),
+    ],
+)
+async def test_product_lookup_matches_decomposed_unicode(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User, brand: str, model: str, search: str
+) -> None:
+    """Canonical identity matches regardless of how the query and stored text encode accents."""
+    product = Product(owner_id=db_superuser.id, name="Notebook", brand=brand, model=model)
+    near = Product(
+        owner_id=db_superuser.id, name="Notebook Plus", brand=brand, model="VX-431", description=f"See {search}."
+    )
+    db_session.add_all([near, product])
+    await db_session.flush()
+
+    page = await api_client_light.get("/v1/products", params={"search": search, "size": 1})
+
+    assert page.status_code == status.HTTP_200_OK
+    assert [item["id"] for item in page.json()["items"]] == [product.id]
+
+
+async def test_canonically_equivalent_code_keeps_its_verbatim_rank(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User
+) -> None:
+    """A differently encoded exact code outranks a model with different punctuation."""
+    exact = Product(owner_id=db_superuser.id, name="Notebook", brand="Cafe\u0301", model="VX-Re\u0301-430")
+    alias = Product(owner_id=db_superuser.id, name="Notebook Plus", brand="Café", model="VXRé430")
+    db_session.add_all([alias, exact])
+    await db_session.flush()
+
+    for query in ("VX-Ré-430", "Café VX-Ré-430"):
+        page = await api_client_light.get("/v1/products", params={"search": query, "size": 1})
+        assert page.status_code == status.HTTP_200_OK
+        assert [item["id"] for item in page.json()["items"]] == [exact.id]
+
+
+@pytest.mark.parametrize("search", ["northstar vx-430", "vx-430"])
+async def test_product_lookup_identity_distinguishes_all_three_relevance_tiers(
+    db_session: AsyncSession, db_superuser: User, search: str
+) -> None:
+    """Only whole model codes qualify, with a higher score for the verbatim spelling."""
+    examples = [
+        ("  Northstar ", " VX-430 ", True, 2),
+        ("northstar", "VX430", True, 1),
+        ("Northstar", "VX-430X", False, 0),
+        ("Northstar VX-430", None, False, 0),
+    ]
+    products = [
+        Product(owner_id=db_superuser.id, name="Notebook", brand=brand, model=model) for brand, model, _, _ in examples
+    ]
+    db_session.add_all(products)
+    await db_session.flush()
+    identity = ProductFilter().with_search(search).search_identity()
+    assert identity is not None
+    rows = await db_session.execute(
+        select(identity.matches, identity.priority)
+        .where(Product.id.in_([product.id for product in products]))
+        .order_by(Product.id)
+    )
+    assert rows.all() == [(matches, priority) for _, _, matches, priority in examples]
+
+
+async def test_verbatim_product_code_wins_over_normalized_alias(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User
+) -> None:
+    """A variant differing only in hyphen placement is still a different model."""
+    alias = Product(owner_id=db_superuser.id, name="Notebook Plus", brand="Northstar", model="VX-430")
+    exact = Product(owner_id=db_superuser.id, name="Notebook", brand="Northstar", model="VX4-30")
+    not_equivalent = Product(owner_id=db_superuser.id, name="Notebook Pro", brand="Northstar", model="VX4-30+")
+    db_session.add_all([alias, exact, not_equivalent])
+    await db_session.flush()
+
+    for query in ("VX4-30", "Northstar VX4-30"):
+        response = await api_client_light.get("/v1/products", params={"search": query})
+        assert response.status_code == status.HTTP_200_OK
+        assert [item["id"] for item in response.json()["items"]][:2] == [exact.id, alias.id]
+
+    plus = await api_client_light.get("/v1/products", params={"search": "VX4-30+"})
+    assert plus.status_code == status.HTTP_200_OK
+    assert plus.json()["items"][0]["id"] == not_equivalent.id

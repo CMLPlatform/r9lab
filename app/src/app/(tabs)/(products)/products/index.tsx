@@ -1,6 +1,13 @@
 import Head from 'expo-router/head';
 import { useCallback, useRef } from 'react';
-import { type LayoutChangeEvent, type TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  type LayoutChangeEvent,
+  Platform,
+  type TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { AppText } from '@/components/base/AppText';
 import { PageContainer } from '@/components/base/PageContainer';
 import { ScreenTitle } from '@/components/base/ScreenTitle';
@@ -34,6 +41,7 @@ export default function Products() {
 
   const { screen, search, filters, list, actions } = useProductsScreen();
   const searchRef = useRef<TextInput>(null);
+  const filtersRef = useRef<View>(null);
   useProductsListShortcuts({
     searchRef,
     onNewProduct: actions.createProduct,
@@ -53,6 +61,16 @@ export default function Products() {
     [list],
   );
   const handleRetry = useCallback(() => list.refetch(), [list]);
+  const clearFilters = filters.clearFilters;
+  const handleClearFilters = useCallback(() => {
+    // Both clear buttons disappear after the URL updates.
+    const toggle = filtersRef.current;
+    if (toggle) {
+      if (Platform.OS === 'web') toggle.focus();
+      else AccessibilityInfo.sendAccessibilityEvent(toggle, 'focus');
+    }
+    clearFilters();
+  }, [clearFilters]);
   const creationState = !screen.currentUser
     ? 'guest'
     : screen.currentUser.isVerified
@@ -81,6 +99,7 @@ export default function Products() {
 
           <ProductsSearchToolbar
             searchRef={searchRef}
+            filtersRef={filtersRef}
             searchQuery={search.query}
             debouncedSearchQuery={search.debouncedQuery}
             isFetching={list.isFetching}
@@ -89,7 +108,7 @@ export default function Products() {
             filterSummary={filters.summary}
             onSearchChange={search.setQuery}
             onClearSearch={search.clearQuery}
-            onClearFilters={filters.clearFilters}
+            onClearFilters={handleClearFilters}
             onToggleFilters={filters.toggleExpanded}
           />
 
@@ -167,6 +186,7 @@ export default function Products() {
             }
             isAuthenticated={screen.isAuthenticated}
             hasError={Boolean(list.error)}
+            onClearFilters={handleClearFilters}
             onScroll={list.onScroll}
             onRefresh={handleRetry}
             onFetchNextPage={list.fetchNextPage}
