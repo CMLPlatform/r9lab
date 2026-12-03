@@ -19,6 +19,7 @@ documentation changes. To run the stack locally, see
 By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 [GOVERNANCE.md](../GOVERNANCE.md) says who maintains R9lab and how decisions are made, and the
 [roadmap](https://docs.r9lab.io/project/roadmap/) says what is planned.
+[AUTHORSHIP.md](../AUTHORSHIP.md) explains how R9lab credits software authors and contributors.
 
 ## Devcontainer Setup
 
