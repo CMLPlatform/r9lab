@@ -39,6 +39,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Weight checks during data collection. While a weight is typed, the app checks it against the
+  parent record, the record's own parts and same-named siblings. A part heavier than its parent,
+  or parts adding up to over 1.25 times the parent, stop the save until the value changes or
+  **This weight is right** is turned on; smaller gaps and likely 10x, 100x or 1,000x slips only
+  ask. Stored weights never block a save. `GET /v1/products/{id}/mass-check` returns the checks
+  for a whole product tree, and the product page shows them as a Mass check summary. A new
+  `weight_confirmed` field on products and components records the confirmation; changing the
+  weight or amount clears it. `python -m scripts.maintenance.audit_masses` writes the same checks
+  for an export or the database as a CSV and a Markdown report.
 - The app links the accessibility statement from its sign-in and sign-up screens, and Terms,
   Privacy policy and the accessibility statement from Account, under About.
   ([#506](https://github.com/CMLPlatform/r9lab/issues/506))
@@ -179,6 +188,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A request body holding `NaN` or `Infinity` gets a 422 naming the field instead of a 500.
+  Weights and dimensions refuse non-finite values.
 - Cached public lists, such as product types and taxonomies, are stored per search, filter and
   page. A search or filter no longer gets the result of an earlier request with the same page
   size.
