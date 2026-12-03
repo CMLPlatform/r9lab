@@ -43,7 +43,7 @@ IFIXIT_GUIDE_TYPE = "guide"
 IFIXIT_MIN_INTERVAL_SECONDS = 1.0
 # A search that would wait longer than this for its slot is refused, so the queue stays short.
 IFIXIT_MAX_QUEUE_SECONDS = 2.0
-# After a rate limit, server error or timeout, no search for this long.
+# After a rate limit, block, outage or timeout, no search for this long.
 IFIXIT_BACKOFF_SECONDS = 60.0
 IFIXIT_MAX_QUERY_LENGTH = 100
 
@@ -189,6 +189,10 @@ class _Throttle:
         self._next = slot + self.interval
         if slot > now:
             await asyncio.sleep(slot - now)
+            # A pause that started while this call waited covers it too.
+            if time.monotonic() < self._paused_until:
+                msg = "holding off after an iFixit failure"
+                raise IfixitUnavailableError(msg)
 
     def pause(self, seconds: float) -> None:
         self._paused_until = max(self._paused_until, time.monotonic() + seconds)
@@ -197,11 +201,23 @@ class _Throttle:
 _ifixit_throttle = _Throttle(IFIXIT_MIN_INTERVAL_SECONDS, IFIXIT_MAX_QUEUE_SECONDS)
 
 
+# Answers that say iFixit is down, limiting or blocking R9lab. A plain 500 is left out: a
+# query in a product name could provoke one, and it must not switch the search off for all.
+_BACK_OFF_STATUSES = frozenset(
+    {
+        HTTPStatus.FORBIDDEN,
+        HTTPStatus.TOO_MANY_REQUESTS,
+        HTTPStatus.BAD_GATEWAY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        HTTPStatus.GATEWAY_TIMEOUT,
+    }
+)
+
+
 def _is_upstream_trouble(error: HTTPError) -> bool:
     """Return whether a failure says iFixit is down or limiting us, not that one query was bad."""
     if isinstance(error, HTTPStatusError):
-        status = error.response.status_code
-        return status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR
+        return error.response.status_code in _BACK_OFF_STATUSES
     return isinstance(error, TransportError)
 
 
@@ -210,8 +226,8 @@ async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[
     """Return up to five iFixit guides for a search, unfiltered for relevance.
 
     Raises ``httpx.HTTPError`` or ``IfixitUnavailableError`` on failure rather than
-    returning an empty list, so a failure is never cached. A rate limit, server error or
-    timeout also pauses every search for ``IFIXIT_BACKOFF_SECONDS``.
+    returning an empty list, so a failure is never cached. A rate limit, block, outage,
+    timeout or unreadable answer also pauses every search for ``IFIXIT_BACKOFF_SECONDS``.
     """
     await _ifixit_throttle.wait()
     try:
@@ -228,6 +244,8 @@ async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[
     try:
         results = _IfixitSearchResponse.model_validate_json(response.content).results
     except ValidationError as error:
+        # Usually a challenge or maintenance page in place of JSON: back off as for a 503.
+        _ifixit_throttle.pause(IFIXIT_BACKOFF_SECONDS)
         msg = "iFixit sent a search response R9lab cannot read"
         raise IfixitUnavailableError(msg) from error
     return [
@@ -262,15 +280,15 @@ def _words(text: str) -> set[str]:
 
 
 def relevant_guides(guides: list[IfixitGuideRead], *, query: str, brand: str | None) -> list[IfixitGuideRead]:
-    """Drop the search's loose matches: a guide's device must share a word with the query.
+    """Drop the search's loose matches: every query word must be in the guide's device or title.
 
-    The search also returns guides for other devices (a PlayStation guide for a laptop
-    model). Brand words do not count, or every guide for any product of that brand would
-    pass, and the device is checked rather than the title, or "battery" would match every
-    battery guide. A guide without a device falls back to its title.
+    The search also returns guides for other devices: a PlayStation guide for a laptop
+    model, an iPad Pro guide for an "iPhone 12 Pro". One shared word is not enough, since
+    "Pro" or "Galaxy" names a whole family. Brand words may be missing, as iFixit often
+    leaves the brand out of a device name.
     """
     wanted = _words(query) - _words(brand or "") or _words(query)
-    return [guide for guide in guides if wanted & _words(guide.device or guide.title)]
+    return [guide for guide in guides if wanted <= _words(f"{guide.device or ''} {guide.title}")]
 
 
 def ifixit_queries(*, brand: str | None, model: str | None, name: str | None, product_type: str | None) -> list[str]:

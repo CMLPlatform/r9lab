@@ -11,7 +11,10 @@ Run from backend/ with the downloaded files:
         --aggregate OpenRepairData_v0.3_aggregate_202607_eee.csv \
         --quest Mobile=mobifix.csv --quest Tablet=tabicat.csv \
         --quest Laptop=compcat_laptops.csv --quest "Desktop computer=compcat_desktops.csv" \
-        --dataset-version "ORDS v0.3, October 2026 release, records to the end of July 2026"
+        --dataset-version "ORDS v0.3, October 2026 release, to July 2026; quests: openrepair/data <commit>"
+
+The version string is the only provenance the summary carries, so it names where the quest
+files came from as well as the aggregate release.
 """
 
 import argparse

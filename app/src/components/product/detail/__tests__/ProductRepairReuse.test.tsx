@@ -101,9 +101,8 @@ describe('ProductRepairReuse', () => {
       ],
     ).toBe(3);
     expect(
-      within(outcomes).getByRole('header', { name: 'Why repairs ended (end of life)' }).props[
-        'aria-level'
-      ],
+      within(outcomes).getByRole('header', { name: 'Reasons given most often for end of life' })
+        .props['aria-level'],
     ).toBe(4);
     // Read from the rendered tree: the role queries only match accessible elements.
     const tree = JSON.stringify(screen.toJSON());

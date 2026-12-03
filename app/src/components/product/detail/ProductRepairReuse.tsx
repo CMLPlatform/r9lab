@@ -115,7 +115,7 @@ function OpenRepairOutcomes({ outcomes }: { outcomes: OpenRepairBlock }) {
           { label: 'End of life', value: percent(outcomes.end_of_life, records) },
         ]}
       />
-      <CountList title="Why repairs ended (end of life)" items={outcomes.top_barriers} />
+      <CountList title="Reasons given most often for end of life" items={outcomes.top_barriers} />
       {outcomes.faults ? (
         <CountList
           title={`Most frequent coded faults (${outcomes.faults.source}, ${count.format(outcomes.faults.records)} records)`}

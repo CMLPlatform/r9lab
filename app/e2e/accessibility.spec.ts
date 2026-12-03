@@ -160,7 +160,7 @@ test.describe('Accessibility', () => {
     ).toBeVisible();
     // The seeded laptop's type matches an Open Repair category with end-of-life barriers.
     await expect(
-      main.getByRole('heading', { name: 'Why repairs ended (end of life)', level: 4 }),
+      main.getByRole('heading', { name: 'Reasons given most often for end of life', level: 4 }),
     ).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });

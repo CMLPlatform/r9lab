@@ -121,8 +121,19 @@ def _found(title: str, device: str | None) -> IfixitGuideRead:
         # Brand words alone do not make a match: another product of the same brand.
         (_found("Acme Toaster T2 Lever Replacement", "Acme Toaster T2"), "Acme K-3000", "Acme", False),
         (_found("Acme K-3000 Lid Replacement", "Acme K-3000"), "Acme K-3000", "Acme", True),
-        # A part word in the title does not make a match when the device differs.
+        # The brand may be missing from iFixit's device name.
+        (_found("K-3000 Lid Replacement", "K-3000"), "Acme K-3000", "Acme", True),
+        # A part word does not make a match when the device differs.
         (_found("Example Phone 6 Battery Replacement", "Example Phone 6"), "Laptop battery", None, False),
+        # One family word ("Pro", "Galaxy") is not enough: the model number must be there too.
+        (
+            _found("Example Tablet Pro 12.9 Screen Replacement", "Example Tablet Pro 12.9"),
+            "Acme Phone 12 Pro",
+            "Acme",
+            False,
+        ),
+        (_found("Galaxy S9 Battery Replacement", "Galaxy S9"), "Example Galaxy S10", "Example", False),
+        (_found("Acme Phone 12 Pro Screen Replacement", "Acme Phone 12 Pro"), "Acme Phone 12 Pro", "Acme", True),
         # One-letter words do not count.
         (_found("Yellow Light of Death Repair", "Games Console 3"), "Example Kettle 3", None, False),
         # No device: the title decides.
@@ -130,7 +141,7 @@ def _found(title: str, device: str | None) -> IfixitGuideRead:
     ],
 )
 def test_relevant_guides_drop_loose_matches(guide: IfixitGuideRead, query: str, brand: str | None, kept: bool) -> None:  # noqa: FBT001 # a parametrized expectation
-    """A guide's device must share a word, other than the brand, with the query."""
+    """Every query word but the brand must be in the guide's device or title."""
     assert relevant_guides([guide], query=query, brand=brand) == ([guide] if kept else [])
 
 
@@ -179,9 +190,14 @@ async def test_search_results_are_cached_and_failures_are_not() -> None:
 )
 async def test_search_reports_an_unreadable_response_as_unavailable(body: bytes) -> None:
     """A 200 that is not a search response raises the error the endpoint handles, not a 500."""
-    async with _client(lambda request: httpx.Response(200, content=body, request=request), []) as client:
+    seen: list[httpx.Request] = []
+    async with _client(lambda request: httpx.Response(200, content=body, request=request), seen) as client:
         with pytest.raises(IfixitUnavailableError):
             await search_ifixit_guides("Example Kettle 3000", http_client=client)
+        # It also pauses searching, as a challenge page in place of JSON usually means a block.
+        with pytest.raises(IfixitUnavailableError):
+            await search_ifixit_guides("Another Kettle", http_client=client)
+    assert len(seen) == 1
 
 
 def _timeout(request: httpx.Request) -> httpx.Response:
@@ -194,16 +210,19 @@ def _timeout(request: httpx.Request) -> httpx.Response:
     [
         (lambda request: httpx.Response(429, request=request), True),
         (lambda request: httpx.Response(503, request=request), True),
+        (lambda request: httpx.Response(403, request=request), True),
         (_timeout, True),
-        # One bad query says nothing about iFixit itself.
+        # One bad query says nothing about iFixit itself, and a product name could provoke
+        # either, so neither may switch the search off for everyone.
         (lambda request: httpx.Response(414, request=request), False),
+        (lambda request: httpx.Response(500, request=request), False),
     ],
 )
 async def test_rate_limits_and_outages_pause_every_search(
     reply: Callable[[httpx.Request], httpx.Response],
     pauses: bool,  # noqa: FBT001 # a parametrized expectation
 ) -> None:
-    """After a 429, server error or timeout the next search fails at once without calling iFixit."""
+    """After a 429, 403, outage or timeout the next search fails at once without calling iFixit."""
     seen: list[httpx.Request] = []
     async with _client(reply, seen) as client:
         with pytest.raises(httpx.HTTPError):
@@ -230,6 +249,17 @@ async def test_throttle_spaces_calls() -> None:
     await throttle.wait()
     await throttle.wait()
     assert time.monotonic() - start >= 0.05
+
+
+async def test_a_pause_stops_calls_already_waiting_for_their_slot() -> None:
+    """A call booked before a 429 must not go out after it."""
+    throttle = _Throttle(0.05, max_wait=1.0)
+    await throttle.wait()
+    waiting = asyncio.create_task(throttle.wait())
+    await asyncio.sleep(0)
+    throttle.pause(60)
+    with pytest.raises(IfixitUnavailableError):
+        await waiting
 
 
 async def test_throttle_refuses_rather_than_queues_too_long() -> None:
