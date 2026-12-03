@@ -258,7 +258,12 @@
    scrolls sideways. */
 .stats-chart {
   overflow-x: auto;
-  overscroll-behavior-x: contain;
+}
+
+@supports (overscroll-behavior-x: contain) {
+  .stats-chart {
+    overscroll-behavior-x: contain;
+  }
 }
 
 /* Edge fade once the chart overflows (the svg's 40rem min-width plus the page
@@ -282,11 +287,6 @@
   min-width: 40rem;
   height: auto;
   overflow: visible;
-}
-
-.stats-chart svg:focus-visible {
-  outline-offset: 4px;
-  border-radius: var(--radius-control);
 }
 
 /* Recessive chrome: solid hairlines, one shade off the surface. */
@@ -468,6 +468,11 @@
   width: 0.92rem;
   height: 0.92rem;
   fill: currentColor;
+}
+
+.stats-chart svg:focus-visible {
+  outline-offset: 4px;
+  border-radius: var(--radius-control);
 }
 
 /* Theme-swapped logo pair (SiteHeader, BrandHero). The component styles size
