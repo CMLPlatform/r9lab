@@ -8,6 +8,7 @@ import pytest
 from fastapi import status
 from sqlalchemy import select, text, update
 
+from app.api.data_collection.filters import ProductFilter
 from app.api.data_collection.models.product import Product
 from app.api.file_storage.models import Image, MediaParentType
 from app.api.reference_data.models import Material, ProductType
@@ -761,14 +762,21 @@ async def test_product_search_ranks_exact_model_before_terms_in_description(
     assert [item["id"] for item in exported.json()] == [exact.id, near.id]
 
 
+@pytest.mark.parametrize(
+    ("brand", "model", "search"),
+    [
+        ("Café", "VX-430", "Cafe\u0301VX430"),
+        ("Cafe\u0301", "VX-430", "CaféVX430"),
+        ("Northstar", "VX-Re\u0301-430", "VXRé430"),
+    ],
+)
 async def test_product_lookup_matches_decomposed_unicode(
-    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User, brand: str, model: str, search: str
 ) -> None:
-    """Copied Unicode keys match the same product as stored NFC text."""
-    search = "Cafe\u0301VX430"
-    product = Product(owner_id=db_superuser.id, name="Notebook", brand="Café", model="VX-430")
+    """Canonical identity matches regardless of how the query and stored text encode accents."""
+    product = Product(owner_id=db_superuser.id, name="Notebook", brand=brand, model=model)
     near = Product(
-        owner_id=db_superuser.id, name="Notebook Plus", brand="Café", model="VX-431", description=f"See {search}."
+        owner_id=db_superuser.id, name="Notebook Plus", brand=brand, model="VX-431", description=f"See {search}."
     )
     db_session.add_all([near, product])
     await db_session.flush()
@@ -777,6 +785,46 @@ async def test_product_lookup_matches_decomposed_unicode(
 
     assert page.status_code == status.HTTP_200_OK
     assert [item["id"] for item in page.json()["items"]] == [product.id]
+
+
+async def test_canonically_equivalent_code_keeps_its_verbatim_rank(
+    api_client_light: AsyncClient, db_session: AsyncSession, db_superuser: User
+) -> None:
+    """A differently encoded exact code outranks a model with different punctuation."""
+    exact = Product(owner_id=db_superuser.id, name="Notebook", brand="Cafe\u0301", model="VX-Re\u0301-430")
+    alias = Product(owner_id=db_superuser.id, name="Notebook Plus", brand="Café", model="VXRé430")
+    db_session.add_all([alias, exact])
+    await db_session.flush()
+
+    for query in ("VX-Ré-430", "Café VX-Ré-430"):
+        page = await api_client_light.get("/v1/products", params={"search": query, "size": 1})
+        assert page.status_code == status.HTTP_200_OK
+        assert [item["id"] for item in page.json()["items"]] == [exact.id]
+
+
+async def test_product_lookup_identity_distinguishes_all_three_relevance_tiers(
+    db_session: AsyncSession, db_superuser: User
+) -> None:
+    """Only whole model codes qualify, with a higher score for the verbatim spelling."""
+    examples = [
+        ("  Northstar ", " VX-430 ", True, 2),
+        ("northstar", "VX430", True, 1),
+        ("Northstar", "VX-430X", False, 0),
+        ("Northstar VX-430", None, False, 0),
+    ]
+    products = [
+        Product(owner_id=db_superuser.id, name="Notebook", brand=brand, model=model) for brand, model, _, _ in examples
+    ]
+    db_session.add_all(products)
+    await db_session.flush()
+    identity = ProductFilter().with_search("northstar vx-430").search_identity()
+    assert identity is not None
+    rows = await db_session.execute(
+        select(identity.matches, identity.priority)
+        .where(Product.id.in_([product.id for product in products]))
+        .order_by(Product.id)
+    )
+    assert rows.all() == [(matches, priority) for _, _, matches, priority in examples]
 
 
 async def test_verbatim_product_code_wins_over_normalized_alias(

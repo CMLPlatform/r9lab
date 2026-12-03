@@ -22,7 +22,7 @@ def upgrade() -> None:
         """
         CREATE FUNCTION public.r9lab_product_lookup_key(value text) RETURNS text
         LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-        RETURN nullif(regexp_replace(lower(value), '[[:space:]\u2010\u2011\u2013-]+', '', 'g'), '')
+        RETURN nullif(regexp_replace(lower(normalize(value)), '[[:space:]\u2010\u2011\u2013-]+', '', 'g'), '')
         """
     )
     op.execute(
