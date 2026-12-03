@@ -16,6 +16,8 @@ REQUEST_ID_HEADER = "X-Request-ID"
 # Retry key for create endpoints (api/common/idempotency.py). Must stay in the CORS
 # allow-list or the preflight for every guarded POST fails.
 IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
+# Account that prepared a deferred write. A precondition, not a credential.
+EXPECTED_VIEWER_HEADER = "X-Expected-Viewer"
 
 # Mount prefix for uploaded media: app/core/static.py mounts "<prefix>/files" and
 # "<prefix>/images"; app/core/images/urls.py derives IMAGE_URL_PREFIX from it.

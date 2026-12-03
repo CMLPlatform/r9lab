@@ -9,7 +9,12 @@ import {
   productTypeLabelsQueryOptions,
   productTypesSearchQueryOptions,
 } from '@/features/products/queries';
-import { serializePersistedClient, shouldDehydrateQuery } from '@/services/persistedQueryCache';
+import {
+  deserializePersistedClient,
+  serializePersistedClient,
+  shouldDehydrateQuery,
+} from '@/services/persistedQueryCache';
+import { mockPlatform, restorePlatform } from '@/test-utils/platform';
 
 // A minimal stand-in for a successful query; shouldDehydrateQuery only reads
 // `queryKey` and (via defaultShouldDehydrateQuery) `state.status`.
@@ -107,6 +112,36 @@ describe('paused mutations survive the query allowlist', () => {
 });
 
 describe('serializePersistedClient', () => {
+  it('only restores browser catalog data for the recorded viewer, keeping reference data', () => {
+    mockPlatform('web');
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    const session = new Map<string, string>([['r9lab-cache-viewer', 'original']]);
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: { getItem: (key: string) => session.get(key) },
+    });
+    try {
+      const queries = new QueryClient();
+      queries.setQueryData(['baseProduct', 9], { ownedBy: 'me' });
+      queries.setQueryData(['brands'], ['Example']);
+      const snapshot = serializePersistedClient({
+        timestamp: Date.now(),
+        buster: 'v1',
+        clientState: dehydrate(queries),
+      });
+
+      expect(deserializePersistedClient(snapshot).clientState.queries).toHaveLength(2);
+      session.set('r9lab-cache-viewer', 'other');
+      expect(
+        deserializePersistedClient(snapshot).clientState.queries.map(({ queryKey }) => queryKey),
+      ).toEqual([['brands']]);
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'sessionStorage', descriptor);
+      else Reflect.deleteProperty(globalThis, 'sessionStorage');
+      restorePlatform();
+    }
+  });
+
   it('keeps only the first page of an infinite list, so a reload refetches one page', () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['products', 'infinite', 'all', ''], {

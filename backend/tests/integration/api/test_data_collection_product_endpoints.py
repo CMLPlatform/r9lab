@@ -58,6 +58,25 @@ async def test_get_products(
     assert data["items"][0]["name"] == PRODUCT_BASE_NAME
 
 
+async def test_product_save_requires_the_expected_account(
+    api_client_superuser: AsyncClient, db_superuser: User, db_session: AsyncSession
+) -> None:
+    """A deferred write is conditional on the account that prepared it."""
+    payload = {"name": NEW_PRODUCT_NAME}
+    response = await api_client_superuser.post(
+        "/v1/products", json=payload, headers={"X-Expected-Viewer": "11111111-1111-4111-8111-111111111111"}
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.json()["code"] == "ViewerChangedError"
+    assert await db_session.scalar(select(Product.id).where(Product.name == NEW_PRODUCT_NAME)) is None
+
+    matching = await api_client_superuser.post(
+        "/v1/products", json=payload, headers={"X-Expected-Viewer": str(db_superuser.id)}
+    )
+    assert matching.status_code == status.HTTP_201_CREATED
+
+
 async def test_brand_in_filter_matches_value_containing_comma(
     api_client: AsyncClient, db_session: AsyncSession, db_superuser: User, db_product_type: ProductType
 ) -> None:

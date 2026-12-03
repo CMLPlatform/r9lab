@@ -34,6 +34,7 @@ export async function getUser(forceRefresh = false): Promise<User | undefined> {
       const response = await fetchWithAuth(url, {
         method: 'GET',
         headers: { Accept: 'application/json' },
+        rejectUnavailableRefresh: true,
       });
 
       if (authRuntime.authGeneration !== capturedGeneration) return;

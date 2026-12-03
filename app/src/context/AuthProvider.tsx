@@ -1,5 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { CenteredSpinner } from '@/components/base/CenteredSpinner';
 import { announceDiscardedQueuedItems } from '@/features/products/queries';
@@ -8,6 +8,11 @@ import { hasWebSessionFlag, resetWebViewer } from '@/services/api/auth/authSessi
 import { getUser } from '@/services/api/auth/authUser';
 import { onWebSessionChange } from '@/services/api/auth/webSessionChanges';
 import { forgetSavedVersions } from '@/services/api/saving';
+import {
+  getWebCatalogViewer,
+  isViewerCatalogQuery,
+  setWebCatalogViewer,
+} from '@/services/persistedQueryCache';
 import { clearPersistedUserData } from '@/services/storage';
 import type { User } from '@/types/User';
 import { logError } from '@/utils/logging';
@@ -17,52 +22,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | undefined>(undefined);
   const [initializing, setInitializing] = useState(true);
   const [viewerCheck, setViewerCheck] = useState<'pending' | 'failed'>();
-  const isLoading = initializing || viewerCheck !== undefined;
+  const [viewerScope, setViewerScope] = useState(0);
+  const isRestoring = useIsRestoring();
+  const isLoading = isRestoring || initializing || viewerCheck !== undefined;
   const queryClient = useQueryClient();
   const prevUserIdRef = useRef<string | undefined>(undefined);
 
   const viewerChange = useRef(0);
 
-  // The `ownedBy: 'me'` mapping baked into cached products is stale when the user changes.
-  useEffect(() => {
-    if (isLoading) return;
-    const wasSignedIn = prevUserIdRef.current !== undefined;
-    if (prevUserIdRef.current === user?.id) return;
-    prevUserIdRef.current = user?.id;
-
-    if (wasSignedIn && user === undefined) {
-      // The clear below drops saves still queued offline; report them, whether
-      // the user signed out or the session was lost.
-      const discarded = queryClient
-        .getMutationCache()
-        .getAll()
-        .filter((mutation) => mutation.state.isPaused).length;
-      if (discarded > 0) announceDiscardedQueuedItems(discarded);
-      // Shared device: wipe the in-memory cache and both persisted copies, or
-      // the next user sees this one's data (query cache lives 24h, recents forever).
-      queryClient.clear();
-      forgetSavedVersions();
-      void clearPersistedUserData();
-      return;
-    }
-
-    queryClient.invalidateQueries({ queryKey: ['products'] });
-    queryClient.invalidateQueries({ queryKey: ['baseProduct'] });
-    queryClient.invalidateQueries({ queryKey: ['component'] });
-  }, [user, isLoading, queryClient]);
-
-  const finishViewerCheck = useCallback((viewer: User | undefined, checking: boolean) => {
-    if (checking && !viewer && hasWebSessionFlag()) {
-      // A timeout or 5xx leaves the session flag set. Keep drafts and queued saves for a retry.
-      setViewerCheck('failed');
-    } else {
-      setUser(viewer);
-      setViewerCheck(undefined);
-    }
-    setInitializing(false);
-  }, []);
+  const finishViewerCheck = useCallback(
+    (viewer: User | undefined, initialCheck = false) => {
+      if (!viewer && hasWebSessionFlag()) {
+        // A timeout or 5xx leaves the session flag set. Keep drafts and queued saves for a retry.
+        if (initialCheck) queryClient.removeQueries({ predicate: isViewerCatalogQuery });
+        setViewerCheck('failed');
+      } else {
+        const previousId = prevUserIdRef.current;
+        if (previousId !== viewer?.id) {
+          if (previousId !== undefined) {
+            const discarded = queryClient
+              .getMutationCache()
+              .getAll()
+              .filter((mutation) => mutation.state.isPaused).length;
+            if (discarded > 0) announceDiscardedQueuedItems(discarded);
+            // Drop old caches and mounted drafts before the new viewer can render them.
+            queryClient.clear();
+            forgetSavedVersions();
+            void clearPersistedUserData();
+            setViewerScope((scope) => scope + 1);
+          } else {
+            // The ownedBy mapping in cached products can change at sign-in.
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            void queryClient.invalidateQueries({ queryKey: ['baseProduct'] });
+            void queryClient.invalidateQueries({ queryKey: ['component'] });
+          }
+          prevUserIdRef.current = viewer?.id;
+        }
+        setWebCatalogViewer(viewer?.id);
+        setUser(viewer);
+        setViewerCheck(undefined);
+      }
+      setInitializing(false);
+    },
+    [queryClient],
+  );
 
   useEffect(() => {
+    if (isRestoring) return;
+    prevUserIdRef.current = getWebCatalogViewer() ?? undefined;
     let mounted = true;
     const initializeAuth = async (changedSession?: boolean) => {
       if (changedSession === true && !hasWebSessionFlag()) return;
@@ -81,8 +88,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         logError('[AuthProvider] Initialization error:', error);
       }
-      if (mounted && current === viewerChange.current)
-        finishViewerCheck(viewer, changedSession === true);
+      if (mounted && current === viewerChange.current) {
+        finishViewerCheck(viewer, changedSession === undefined);
+      }
     };
     void initializeAuth();
     const unsubscribe = onWebSessionChange((signedIn) => void initializeAuth(signedIn));
@@ -90,7 +98,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       unsubscribe?.();
     };
-  }, [queryClient, finishViewerCheck]);
+  }, [queryClient, finishViewerCheck, isRestoring]);
+
+  useEffect(() => {
+    if (!isLoading && user?.id) void queryClient.resumePausedMutations();
+  }, [isLoading, queryClient, user?.id]);
 
   const refetch = useCallback(
     async (forceRefresh = true) => {
@@ -99,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (checking) setViewerCheck('pending');
       const viewer = await getUser(checking || forceRefresh);
       if (current !== viewerChange.current) return;
-      finishViewerCheck(viewer, checking);
+      finishViewerCheck(viewer);
       return viewer;
     },
     [viewerCheck, finishViewerCheck],
@@ -119,5 +131,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return <CenteredSpinner />;
   }
 
-  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={contextValue}>
+      <Fragment key={viewerScope}>{children}</Fragment>
+    </AuthContext.Provider>
+  );
 }

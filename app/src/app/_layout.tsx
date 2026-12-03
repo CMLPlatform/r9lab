@@ -48,7 +48,11 @@ import {
   saveProductMutationFn,
 } from '@/features/products/queries';
 import { registerNativeOnlineListener } from '@/services/nativeOnline';
-import { serializePersistedClient, shouldDehydrateQuery } from '@/services/persistedQueryCache';
+import {
+  deserializePersistedClient,
+  serializePersistedClient,
+  shouldDehydrateQuery,
+} from '@/services/persistedQueryCache';
 import { QUERY_CACHE_STORAGE_KEY } from '@/services/storage';
 import { AppThemeProvider } from '@/theme/AppThemeProvider';
 import { createNavigationThemes, getAppTheme } from '@/theme/themes';
@@ -112,12 +116,9 @@ const persister = createAsyncStoragePersister({
   // Drop the oldest query when a persisted write fails (storage quota).
   retry: removeOldestQuery,
   serialize: serializePersistedClient,
+  deserialize: deserializePersistedClient,
   throttleTime: 5000,
 });
-
-function resumePausedMutations() {
-  return queryClient.resumePausedMutations();
-}
 
 export default function RootLayout() {
   return (
@@ -270,9 +271,6 @@ export function Providers({ children }: { children: ReactNode }) {
         // offline capture still dehydrates.
         dehydrateOptions: { shouldDehydrateQuery },
       }}
-      // Restoring only repopulates caches; paused mutations stay paused until
-      // asked. onlineManager gates the network call, so this is a no-op offline.
-      onSuccess={resumePausedMutations}
     >
       <AuthProvider>
         <ThemeModeProvider>

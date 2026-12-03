@@ -153,8 +153,8 @@ async def test_composed_middleware_preflight_allows_the_edge_e2e_key(monkeypatch
     assert "x-e2e-key" in response.headers["access-control-allow-headers"].lower()
 
 
-async def test_composed_middleware_preflight_allows_if_match(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Product and component edits send If-Match; a refused preflight would fail every web edit."""
+async def test_composed_middleware_preflight_allows_product_save_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A preflight allows the record version and expected account on web saves."""
     monkeypatch.setattr(settings, "allowed_hosts", ["*"])
     monkeypatch.setattr(settings, "allowed_origins", ["https://app.example.test"])
     monkeypatch.setattr(settings, "cors_origin_regex", None)
@@ -167,12 +167,13 @@ async def test_composed_middleware_preflight_allows_if_match(monkeypatch: pytest
             headers={
                 "Origin": "https://app.example.test",
                 "Access-Control-Request-Method": "PATCH",
-                "Access-Control-Request-Headers": "content-type,if-match",
+                "Access-Control-Request-Headers": "content-type,if-match,x-expected-viewer",
             },
         )
 
     assert response.status_code == 200
     assert "if-match" in response.headers["access-control-allow-headers"].lower()
+    assert "x-expected-viewer" in response.headers["access-control-allow-headers"].lower()
 
 
 async def test_composed_middleware_keeps_api_guards(monkeypatch: pytest.MonkeyPatch) -> None:

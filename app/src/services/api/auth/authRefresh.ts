@@ -123,7 +123,12 @@ export async function refreshAuthToken(): Promise<boolean> {
 
 export async function fetchWithAuth(
   url: URL | string,
-  options: TimedRequestInit = {},
+  {
+    rejectUnavailableRefresh,
+    ...options
+  }: TimedRequestInit & {
+    rejectUnavailableRefresh?: boolean;
+  } = {},
 ): Promise<Response> {
   const headers: Record<string, string> = { ...(options.headers as Record<string, string>) };
   headers['X-Request-ID'] ||= createRequestId();
@@ -143,6 +148,7 @@ export async function fetchWithAuth(
 
   if (generation !== authRuntime.authGeneration) return response;
   if (response.status === 401 && !authRuntime.explicitlyLoggedOut) {
+    const hadSession = !isWeb() || hasWebSessionFlag();
     const refreshed = await refreshAuthToken();
     if (generation !== authRuntime.authGeneration) return response;
     if (refreshed) {
@@ -155,6 +161,9 @@ export async function fetchWithAuth(
       // Refresh was rejected (or there was no session); drop stored state.
       // A transient refresh failure leaves tokens intact for the next attempt.
       await clearCachedAuthState();
+    } else if (rejectUnavailableRefresh && hadSession) {
+      // Session checks must not mistake the original expired access token for a rejected session.
+      throw new Error('Could not refresh the session. Try again.');
     }
   }
 

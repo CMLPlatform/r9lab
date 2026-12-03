@@ -1,6 +1,11 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  IsRestoringProvider,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import {
   act,
   cleanup,
@@ -164,7 +169,99 @@ describe('AuthProvider — sign-out cache clearing', () => {
     expect(clearSpy).not.toHaveBeenCalled();
     expect(removeManySpy).not.toHaveBeenCalled();
   });
+
+  it('clears the previous account data before exposing a different confirmed viewer', async () => {
+    mockedGetToken.mockResolvedValue('token');
+    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    const client = new QueryClient();
+    const removeManySpy = jest.spyOn(AsyncStorage, 'removeMany');
+    function wrapper({ children }: { children: React.ReactNode }) {
+      return (
+        <QueryClientProvider client={client}>
+          <AuthProvider>{children}</AuthProvider>
+        </QueryClientProvider>
+      );
+    }
+
+    const { result } = await renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.user?.id).toBe(signedInUser.id));
+    client.setQueryData(['baseProduct', 9], baseProduct);
+    try {
+      onlineManager.setOnline(false);
+      const mutate = jest.fn(async () => 'saved');
+      const save = client.getMutationCache().build(client, { mutationFn: mutate });
+      void save.execute(undefined);
+      expect(save.state.isPaused).toBe(true);
+
+      mockedGetUser.mockResolvedValueOnce({ ...signedInUser, id: 'u2' });
+      await act(async () => {
+        await result.current.refetch();
+      });
+
+      expect(result.current.user?.id).toBe('u2');
+      expect(client.getQueryData(['baseProduct', 9])).toBeUndefined();
+      expect(client.getMutationCache().getAll()).not.toContain(save);
+      expect(removeManySpy).toHaveBeenCalledWith(
+        expect.arrayContaining(['relab-query-cache', 'relab-recent-categories']),
+      );
+      await act(() => onlineManager.setOnline(true));
+      expect(mutate).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+      removeManySpy.mockRestore();
+    }
+  });
 });
+
+it.each([true, false])(
+  'checks the hydrated catalog against the first confirmed viewer (same viewer: %s)',
+  async (sameViewer) => {
+    mockPlatform('web');
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+    const session = new Map<string, string>([['r9lab-cache-viewer', signedInUser.id]]);
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => session.get(key),
+        setItem: (key: string, value: string) => session.set(key, value),
+        removeItem: (key: string) => session.delete(key),
+      },
+    });
+    try {
+      mockedGetUser.mockClear();
+      mockedHasWebSessionFlag.mockReturnValue(true);
+      mockedGetUser.mockResolvedValueOnce(
+        sameViewer ? signedInUser : { ...signedInUser, id: 'u2' },
+      );
+      const client = new QueryClient();
+      const queryKey = ['baseProduct', 9];
+      client.setQueryData(queryKey, baseProduct);
+      function Viewer() {
+        const { user } = useAuth();
+        return <Text>{user?.id}</Text>;
+      }
+      const app = (restoring: boolean) => (
+        <QueryClientProvider client={client}>
+          <IsRestoringProvider value={restoring}>
+            <AuthProvider>
+              <Viewer />
+            </AuthProvider>
+          </IsRestoringProvider>
+        </QueryClientProvider>
+      );
+      await render(app(true));
+      expect(mockedGetUser).not.toHaveBeenCalled();
+      await screen.rerender(app(false));
+      expect(await screen.findByText(sameViewer ? signedInUser.id : 'u2')).toBeOnTheScreen();
+      expect(client.getQueryData(queryKey)).toEqual(sameViewer ? baseProduct : undefined);
+    } finally {
+      mockedHasWebSessionFlag.mockReturnValue(false);
+      if (descriptor) Object.defineProperty(globalThis, 'sessionStorage', descriptor);
+      else Reflect.deleteProperty(globalThis, 'sessionStorage');
+      restorePlatform();
+    }
+  },
+);
 
 it('hides the old viewer during a cross-tab sign-in and ignores a late response after sign-out', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -247,6 +344,7 @@ it('hides the old viewer during a cross-tab sign-in and ignores a late response 
     expect(screen.queryByText('tester')).toBeNull();
     expect(screen.getByText('Checking viewer')).toBeOnTheScreen();
 
+    mockedHasWebSessionFlag.mockReturnValue(false);
     await act(() => signal('signed-out'));
     expect(await screen.findByText('Guest')).toBeOnTheScreen();
     await act(() => resolveViewer(signedInUser));
