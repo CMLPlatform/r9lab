@@ -20058,7 +20058,7 @@
     },
     "/v1/products/{product_id}/repair-resources": {
       "get": {
-        "description": "Return iFixit guides and Open Repair Data outcomes for products like this one.\n\nNeither is R9lab data: each block names its source and licence. iFixit is searched by\nbrand and model, then the product name, then the product type, and the first search\nwith results wins. When iFixit cannot be reached, `ifixit.available` is false and the\nsearch link still works.",
+        "description": "Return iFixit guides and Open Repair Data outcomes for products like this one.\n\nNeither is R9lab data: each block names its source and licence. iFixit is searched by\nbrand and model, then the product name, then the product type, and the first search\nwith matching guides wins. When iFixit cannot be reached, `ifixit.available` is false\nand the search link still works.",
         "operationId": "get_product_repair_resources_v1_products__product_id__repair_resources_get",
         "parameters": [
           {

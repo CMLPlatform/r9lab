@@ -13,11 +13,14 @@ from app.api.application.repair_reuse import (
     IFIXIT_SOURCE,
     IfixitGuideRead,
     IfixitGuidesRead,
+    IfixitUnavailableError,
     RepairResourcesRead,
     ifixit_queries,
     open_repair_outcomes,
+    relevant_guides,
     search_ifixit_guides,
 )
+from app.api.auth.services.rate_limiter import API_READ_RATE_LIMIT_DEPENDENCY
 from app.api.common.audiences import PublicAPIRouter
 from app.api.common.routers.dependencies import AsyncSessionDep, ExternalHTTPClientDep
 from app.api.data_collection.dependencies import BaseProductDep
@@ -32,6 +35,7 @@ router = PublicAPIRouter(prefix="/products", tags=["products"])
     "/{product_id}/repair-resources",
     response_model=RepairResourcesRead,
     summary="Get public repair guides and repair outcomes for a base product",
+    dependencies=[API_READ_RATE_LIMIT_DEPENDENCY],
 )
 async def get_product_repair_resources(
     product: BaseProductDep,
@@ -42,12 +46,16 @@ async def get_product_repair_resources(
 
     Neither is R9lab data: each block names its source and licence. iFixit is searched by
     brand and model, then the product name, then the product type, and the first search
-    with results wins. When iFixit cannot be reached, `ifixit.available` is false and the
-    search link still works.
+    with matching guides wins. When iFixit cannot be reached, `ifixit.available` is false
+    and the search link still works.
     """
     product_type = await session.get(ProductType, product.product_type_id) if product.product_type_id else None
     type_name = product_type.name if product_type else None
-    queries = ifixit_queries(brand=product.brand, model=product.model, name=product.name, product_type=type_name)
+    brand = product.brand
+    queries = ifixit_queries(brand=brand, model=product.model, name=product.name, product_type=type_name)
+    # Hand the connection back before waiting on iFixit: a held one per queued page view
+    # would drain the pool for every other request.
+    await session.close()
 
     ifixit = None
     if queries:
@@ -56,11 +64,12 @@ async def get_product_repair_resources(
         available = True
         try:
             for candidate in queries:
-                guides = await search_ifixit_guides(candidate, http_client=http_client)
+                found = await search_ifixit_guides(candidate, http_client=http_client)
+                guides = relevant_guides(found, query=candidate, brand=brand)
                 if guides:
                     query = candidate
                     break
-        except HTTPError:
+        except HTTPError, IfixitUnavailableError:
             logger.warning("iFixit search unavailable, offering the search link only")
             available = False
         ifixit = IfixitGuidesRead(

@@ -4,6 +4,7 @@ The iFixit responses are fictional, shaped like the API's search results. No tes
 the network: requests go through the shared client's allowlist into a MockTransport.
 """
 
+import asyncio
 import json
 import time
 from types import SimpleNamespace
@@ -11,20 +12,27 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from fastapi.routing import APIRoute
 
 from app.api.application import repair_reuse
 from app.api.application.repair_reuse import (
     OPEN_REPAIR_SUMMARY_PATH,
+    IfixitGuideRead,
+    IfixitUnavailableError,
     OpenRepairOutcomesRead,
     _Throttle,
     ifixit_queries,
     open_repair_outcomes,
+    relevant_guides,
     search_ifixit_guides,
 )
 from app.api.application.routers.repair_reuse import get_product_repair_resources
+from app.api.application.routers.repair_reuse import router as repair_router
+from app.api.auth.services.rate_limiter import API_READ_RATE_LIMIT_DEPENDENCY
 from app.core.cache import clear_cache_namespace, init_cache
 from app.core.clients.http import create_http_client
-from app.core.config.models import CacheNamespace
+from app.core.config.models import CacheNamespace, CacheSettings
+from app.core.constants import DAY
 from scripts.generate import build_open_repair_summary
 
 if TYPE_CHECKING:
@@ -62,10 +70,10 @@ FICTIONAL_SEARCH = {
 
 @pytest.fixture(autouse=True)
 async def memory_cache(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
-    """Use the in-memory cache, start each test with it empty, and drop the 1 s spacing."""
+    """Use the in-memory cache, start each test with it empty, and a fresh throttle without the 1 s spacing."""
     init_cache(None)
     await clear_cache_namespace(CacheNamespace.EXTERNAL_DATA)
-    monkeypatch.setattr(repair_reuse._ifixit_throttle, "interval", 0.0)
+    monkeypatch.setattr(repair_reuse, "_ifixit_throttle", _Throttle(0.0, repair_reuse.IFIXIT_MAX_QUEUE_SECONDS))
     yield
     await clear_cache_namespace(CacheNamespace.EXTERNAL_DATA)
 
@@ -92,8 +100,42 @@ def test_queries_skip_a_brand_without_a_model() -> None:
     assert ifixit_queries(brand="Acme", model="", name="Old kettle", product_type=None) == ["Old kettle"]
 
 
+def test_queries_skip_wordless_terms_and_cap_length() -> None:
+    """Dots alone would leave the search path; a long name is cut, not sent whole."""
+    assert ifixit_queries(brand=None, model=None, name="..", product_type="-") == []
+    (long_query,) = ifixit_queries(brand=None, model=None, name="Kettle " * 40, product_type=None)
+    assert len(long_query) <= repair_reuse.IFIXIT_MAX_QUERY_LENGTH
+    assert long_query.startswith("Kettle Kettle")
+
+
+def _found(title: str, device: str | None) -> IfixitGuideRead:
+    return IfixitGuideRead(
+        title=title, url="https://www.ifixit.com/Guide/x/1", author=None, difficulty=None, device=device
+    )
+
+
+@pytest.mark.parametrize(
+    ("guide", "query", "brand", "kept"),
+    [
+        (_found("Example Kettle 3000 Switch Replacement", "Example Kettle 3000"), "Example Kettle 3000", None, True),
+        # Brand words alone do not make a match: another product of the same brand.
+        (_found("Acme Toaster T2 Lever Replacement", "Acme Toaster T2"), "Acme K-3000", "Acme", False),
+        (_found("Acme K-3000 Lid Replacement", "Acme K-3000"), "Acme K-3000", "Acme", True),
+        # A part word in the title does not make a match when the device differs.
+        (_found("Example Phone 6 Battery Replacement", "Example Phone 6"), "Laptop battery", None, False),
+        # One-letter words do not count.
+        (_found("Yellow Light of Death Repair", "Games Console 3"), "Example Kettle 3", None, False),
+        # No device: the title decides.
+        (_found("Example Kettle 3000 Teardown", None), "Example Kettle 3000", None, True),
+    ],
+)
+def test_relevant_guides_drop_loose_matches(guide: IfixitGuideRead, query: str, brand: str | None, kept: bool) -> None:  # noqa: FBT001 # a parametrized expectation
+    """A guide's device must share a word, other than the brand, with the query."""
+    assert relevant_guides([guide], query=query, brand=brand) == ([guide] if kept else [])
+
+
 async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
-    """Wiki pages, off-site URLs and loose matches are dropped; empty author and difficulty become None."""
+    """Wiki pages and off-site URLs are dropped; empty author and difficulty become None."""
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), seen) as client:
         guides = await search_ifixit_guides("Example Kettle 3000", http_client=client)
@@ -101,6 +143,7 @@ async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
     assert [guide.title for guide in guides] == [
         "Example Kettle 3000 Switch Replacement",
         "Example Kettle 3000 Lid Hinge Replacement",
+        "Yellow Light of Death Repair",
     ]
     assert guides[0].author == "Ada Example"
     assert guides[1].author is None
@@ -113,7 +156,8 @@ async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
 async def test_search_results_are_cached_and_failures_are_not() -> None:
     """A success is served from the cache; a failure raises and the next call tries again."""
     seen: list[httpx.Request] = []
-    replies = iter([httpx.Response(503), httpx.Response(200, json=FICTIONAL_SEARCH)])
+    # A 400 rather than a 503, which would also pause searches for a minute.
+    replies = iter([httpx.Response(400), httpx.Response(200, json=FICTIONAL_SEARCH)])
     async with _client(lambda _request: next(replies), seen) as client:
         with pytest.raises(httpx.HTTPStatusError):
             await search_ifixit_guides("Example Kettle 3000", http_client=client)
@@ -124,18 +168,92 @@ async def test_search_results_are_cached_and_failures_are_not() -> None:
     assert first == second
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<html>Down for maintenance</html>",
+        b'{"results": null}',
+        b"[]",
+        b'{"results": [{"dataType": "guide", "title": "Example", "url": null}]}',
+    ],
+)
+async def test_search_reports_an_unreadable_response_as_unavailable(body: bytes) -> None:
+    """A 200 that is not a search response raises the error the endpoint handles, not a 500."""
+    async with _client(lambda request: httpx.Response(200, content=body, request=request), []) as client:
+        with pytest.raises(IfixitUnavailableError):
+            await search_ifixit_guides("Example Kettle 3000", http_client=client)
+
+
+def _timeout(request: httpx.Request) -> httpx.Response:
+    msg = "fictional timeout"
+    raise httpx.ReadTimeout(msg, request=request)
+
+
+@pytest.mark.parametrize(
+    ("reply", "pauses"),
+    [
+        (lambda request: httpx.Response(429, request=request), True),
+        (lambda request: httpx.Response(503, request=request), True),
+        (_timeout, True),
+        # One bad query says nothing about iFixit itself.
+        (lambda request: httpx.Response(414, request=request), False),
+    ],
+)
+async def test_rate_limits_and_outages_pause_every_search(
+    reply: Callable[[httpx.Request], httpx.Response],
+    pauses: bool,  # noqa: FBT001 # a parametrized expectation
+) -> None:
+    """After a 429, server error or timeout the next search fails at once without calling iFixit."""
+    seen: list[httpx.Request] = []
+    async with _client(reply, seen) as client:
+        with pytest.raises(httpx.HTTPError):
+            await search_ifixit_guides("Example Kettle 3000", http_client=client)
+        if pauses:
+            with pytest.raises(IfixitUnavailableError):
+                await search_ifixit_guides("Another Kettle", http_client=client)
+            assert len(seen) == 1
+        else:
+            with pytest.raises(httpx.HTTPError):
+                await search_ifixit_guides("Another Kettle", http_client=client)
+            assert len(seen) == 2
+
+
+def test_ifixit_results_are_cached_no_longer_than_the_terms_allow() -> None:
+    """IFixit's API terms allow caching a response for at most 24 hours."""
+    assert CacheSettings().ttls[CacheNamespace.EXTERNAL_DATA] <= DAY
+
+
 async def test_throttle_spaces_calls() -> None:
     """Two calls through the throttle are at least its interval apart."""
-    throttle = _Throttle(0.05)
+    throttle = _Throttle(0.05, max_wait=1.0)
     start = time.monotonic()
     await throttle.wait()
     await throttle.wait()
     assert time.monotonic() - start >= 0.05
 
 
+async def test_throttle_refuses_rather_than_queues_too_long() -> None:
+    """A call whose slot is further away than the cap is refused at once."""
+    throttle = _Throttle(1.0, max_wait=2.0)
+    # Three concurrent callers book the slots now, in 1 s and in 2 s.
+    queued = [asyncio.create_task(throttle.wait()) for _ in range(3)]
+    await asyncio.sleep(0)
+    with pytest.raises(IfixitUnavailableError):
+        await throttle.wait()  # in 3 s: over the cap
+    for task in queued:
+        task.cancel()
+
+
 @pytest.mark.parametrize(
     ("type_name", "category"),
-    [("Kettle", "Kettle"), ("  laptop ", "Laptop"), ("Smartphone", "Mobile"), ("electric kettle", "Kettle")],
+    [
+        ("Kettle", "Kettle"),
+        ("  laptop ", "Laptop"),
+        ("Smartphone", "Mobile"),
+        ("electric kettle", "Kettle"),
+        ("electric  kettle", "Kettle"),
+        (chr(0xFF2B) + "ettle", "Kettle"),  # a full-width capital K
+    ],
 )
 def test_open_repair_matches_by_name_or_alias(type_name: str, category: str) -> None:
     """ORDS category names match case-insensitively; known R9lab names go through aliases."""
@@ -170,9 +288,13 @@ class _Session:
 
     def __init__(self, type_name: str | None) -> None:
         self.type_name = type_name
+        self.closed = False
 
     async def get(self, _model: object, _id: int) -> Any:
         return SimpleNamespace(name=self.type_name)
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 def _product(**fields: object) -> Any:
@@ -219,6 +341,46 @@ async def test_endpoint_offers_the_search_link_when_ifixit_is_down() -> None:
     assert result.ifixit.available is False
     assert result.ifixit.guides == []
     assert result.open_repair is not None
+
+
+async def test_endpoint_returns_its_database_connection_before_calling_ifixit() -> None:
+    """A page view waiting on iFixit must not hold a pooled database connection."""
+    session = _Session("Kettle")
+    closed_at_call: list[bool] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        closed_at_call.append(session.closed)
+        return httpx.Response(200, json=FICTIONAL_SEARCH, request=request)
+
+    async with _client(reply, []) as client:
+        await get_product_repair_resources(
+            product=_product(name="Example Kettle 3000"),
+            session=session,  # ty: ignore[invalid-argument-type]
+            http_client=client,
+        )
+
+    assert closed_at_call == [True]
+
+
+async def test_endpoint_survives_an_unreadable_ifixit_response() -> None:
+    """A 200 that is not a search response degrades like an outage, keeping the Open Repair block."""
+    async with _client(lambda request: httpx.Response(200, content=b"<html></html>", request=request), []) as client:
+        result = await get_product_repair_resources(
+            product=_product(name="Example Kettle 3000"),
+            session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
+            http_client=client,
+        )
+
+    assert result.ifixit is not None
+    assert result.ifixit.available is False
+    assert result.open_repair is not None
+
+
+def test_endpoint_has_the_public_read_rate_limit() -> None:
+    """Each call can reach iFixit, so the route carries the same limit as the other public reads."""
+    route = next(route for route in repair_router.routes if isinstance(route, APIRoute))
+    assert route.path.endswith("/repair-resources")
+    assert API_READ_RATE_LIMIT_DEPENDENCY in route.dependencies
 
 
 async def test_endpoint_with_nothing_to_search_returns_no_ifixit_block() -> None:
@@ -269,3 +431,41 @@ def test_build_script_counts_outcomes_barriers_and_coded_faults(tmp_path: Path) 
         "records": 4,
         "top": [{"label": "Screen", "count": 2}],
     }
+
+
+def test_build_script_reads_a_byte_order_mark_and_rejects_an_unknown_quest_category(tmp_path: Path) -> None:
+    """A BOM must not hide the first column, and a quest for a category with no records is an error."""
+    aggregate = tmp_path / "aggregate.csv"
+    aggregate.write_text(
+        "product_category,repair_status,repair_barrier_if_end_of_life\nKettle,Fixed,\n", encoding="utf-8-sig"
+    )
+    quest = tmp_path / "mobifix.csv"
+    quest.write_text("id,fault_type\nm1,Screen\n", encoding="utf-8")
+
+    assert build_open_repair_summary.summarise(aggregate, {})["Kettle"]["fixed"] == 1
+    with pytest.raises(ValueError, match="Mobile"):
+        build_open_repair_summary.summarise(aggregate, {"Mobile": quest})
+
+
+@pytest.mark.parametrize("quest", ["Mobile", "=mobifix.csv"])
+def test_build_script_refuses_a_quest_without_category_and_file(
+    quest: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--quest takes CATEGORY=CSV; anything else stops with a usage error, not a traceback."""
+    aggregate = tmp_path / "aggregate.csv"
+    aggregate.write_text("product_category,repair_status,repair_barrier_if_end_of_life\n", encoding="utf-8")
+    argv = [
+        "build",
+        "--aggregate",
+        str(aggregate),
+        "--quest",
+        quest,
+        "--dataset-version",
+        "v",
+        "--output",
+        str(tmp_path / "o.json"),
+    ]
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit) as exit_info:
+        build_open_repair_summary.main()
+    assert exit_info.value.code == 2

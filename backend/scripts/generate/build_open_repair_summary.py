@@ -37,7 +37,8 @@ def summarise(aggregate: Path, quests: dict[str, Path]) -> dict[str, dict[str, o
     """Return per-category counts: repair outcomes, end-of-life barriers and coded faults."""
     outcomes: dict[str, Counter[str]] = defaultdict(Counter)
     barriers: dict[str, Counter[str]] = defaultdict(Counter)
-    with aggregate.open(encoding="utf-8", newline="") as handle:
+    # utf-8-sig: a byte-order mark would otherwise stick to the first column name.
+    with aggregate.open(encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
             category = row["product_category"]
             outcomes[category][STATUS_KEYS.get(row["repair_status"], "unknown")] += 1
@@ -56,7 +57,10 @@ def summarise(aggregate: Path, quests: dict[str, Path]) -> dict[str, dict[str, o
         }
 
     for category, path in quests.items():
-        with path.open(encoding="utf-8", newline="") as handle:
+        if category not in categories:
+            msg = f"quest category {category!r} is not a product_category in the aggregate"
+            raise ValueError(msg)
+        with path.open(encoding="utf-8-sig", newline="") as handle:
             rows = list(csv.DictReader(handle))
         faults = Counter(row["fault_type"] for row in rows if row["fault_type"] not in UNCODED_FAULTS)
         categories[category]["faults"] = {
@@ -76,8 +80,13 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
 
-    quests = {name: Path(path) for name, _, path in (item.partition("=") for item in args.quest)}
-    summary = {
+    quests: dict[str, Path] = {}
+    for item in args.quest:
+        name, _, path = item.partition("=")
+        if not name or not path:
+            parser.error(f"--quest takes CATEGORY=CSV, got {item!r}")
+        quests[name] = Path(path)
+    summary: dict[str, object] = {
         "source": {
             "name": "Open Repair Data",
             "publisher": "Open Repair Alliance",
@@ -86,8 +95,11 @@ def main() -> None:
             "licence": "CC BY-SA 4.0",
             "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
         },
-        "categories": summarise(args.aggregate, quests),
     }
+    try:
+        summary["categories"] = summarise(args.aggregate, quests)
+    except ValueError as error:
+        parser.error(str(error))
     args.output.write_text(json.dumps(summary, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

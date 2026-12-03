@@ -2417,8 +2417,8 @@ export interface paths {
      *
      *     Neither is R9lab data: each block names its source and licence. iFixit is searched by
      *     brand and model, then the product name, then the product type, and the first search
-     *     with results wins. When iFixit cannot be reached, `ifixit.available` is false and the
-     *     search link still works.
+     *     with matching guides wins. When iFixit cannot be reached, `ifixit.available` is false
+     *     and the search link still works.
      */
     get: operations['get_product_repair_resources_v1_products__product_id__repair_resources_get'];
     put?: never;

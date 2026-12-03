@@ -14,13 +14,20 @@ import asyncio
 import json
 import re
 import time
+import unicodedata
 from functools import cache as memoize
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any  # noqa: TC003 # same as AsyncClient below
 from urllib.parse import quote
 
-from httpx import AsyncClient  # noqa: TC002 # the cache decorator evaluates the signature at runtime
-from pydantic import BaseModel
+from httpx import (
+    AsyncClient,  # the cache decorator evaluates the signature at runtime
+    HTTPError,
+    HTTPStatusError,
+    TransportError,
+)
+from pydantic import BaseModel, ValidationError
 
 from app.core.cache import cache
 from app.core.config.core import settings
@@ -34,6 +41,11 @@ IFIXIT_GUIDE_LIMIT = 5
 IFIXIT_GUIDE_TYPE = "guide"
 # One request a second per worker, so a burst of page views never floods the API.
 IFIXIT_MIN_INTERVAL_SECONDS = 1.0
+# A search that would wait longer than this for its slot is refused, so the queue stays short.
+IFIXIT_MAX_QUEUE_SECONDS = 2.0
+# After a rate limit, server error or timeout, no search for this long.
+IFIXIT_BACKOFF_SECONDS = 60.0
+IFIXIT_MAX_QUERY_LENGTH = 100
 
 IFIXIT_SOURCE = {
     "name": "iFixit",
@@ -130,80 +142,145 @@ def _open_repair_summary() -> dict[str, Any]:
     return json.loads(OPEN_REPAIR_SUMMARY_PATH.read_text(encoding="utf-8"))
 
 
+def _name_key(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text).split()).casefold()
+
+
 def open_repair_outcomes(product_type_name: str | None) -> OpenRepairOutcomesRead | None:
     """Return the ORDS outcomes for a product type, matched by name or alias."""
     if not product_type_name:
         return None
     summary = _open_repair_summary()
-    by_name = {name.casefold(): name for name in summary["categories"]}
-    key = product_type_name.strip().casefold()
+    by_name = {_name_key(name): name for name in summary["categories"]}
+    key = _name_key(product_type_name)
     category = by_name.get(key) or ORDS_CATEGORY_ALIASES.get(key)
     if category is None or category not in summary["categories"]:
         return None
     return OpenRepairOutcomesRead(category=category, **summary["categories"][category], source=summary["source"])
 
 
-class _Throttle:
-    """Space calls to one outside service at least ``interval`` seconds apart."""
+class IfixitUnavailableError(Exception):
+    """iFixit gave no usable answer, or R9lab is holding off calling it."""
 
-    def __init__(self, interval: float) -> None:
+
+class _Throttle:
+    """Space calls to one outside service ``interval`` seconds apart, without an unbounded queue.
+
+    A call whose slot is more than ``max_wait`` seconds away is refused rather than queued,
+    and after ``pause()`` every call is refused until the pause ends.
+    """
+
+    def __init__(self, interval: float, max_wait: float) -> None:
         self.interval = interval
-        self._lock = asyncio.Lock()
-        self._last = float("-inf")
+        self.max_wait = max_wait
+        self._next = float("-inf")
+        self._paused_until = float("-inf")
 
     async def wait(self) -> None:
-        async with self._lock:
-            delay = self._last + self.interval - time.monotonic()
-            if delay > 0:
-                await asyncio.sleep(delay)
-            self._last = time.monotonic()
+        # No lock needed: nothing awaits between reading and booking the slot.
+        now = time.monotonic()
+        if now < self._paused_until:
+            msg = "holding off after an iFixit failure"
+            raise IfixitUnavailableError(msg)
+        slot = max(now, self._next)
+        if slot - now > self.max_wait:
+            msg = "too many iFixit searches queued"
+            raise IfixitUnavailableError(msg)
+        self._next = slot + self.interval
+        if slot > now:
+            await asyncio.sleep(slot - now)
+
+    def pause(self, seconds: float) -> None:
+        self._paused_until = max(self._paused_until, time.monotonic() + seconds)
 
 
-_ifixit_throttle = _Throttle(IFIXIT_MIN_INTERVAL_SECONDS)
+_ifixit_throttle = _Throttle(IFIXIT_MIN_INTERVAL_SECONDS, IFIXIT_MAX_QUEUE_SECONDS)
+
+
+def _is_upstream_trouble(error: HTTPError) -> bool:
+    """Return whether a failure says iFixit is down or limiting us, not that one query was bad."""
+    if isinstance(error, HTTPStatusError):
+        status = error.response.status_code
+        return status == HTTPStatus.TOO_MANY_REQUESTS or status >= HTTPStatus.INTERNAL_SERVER_ERROR
+    return isinstance(error, TransportError)
 
 
 @cache(expire=settings.cache.ttls[CacheNamespace.EXTERNAL_DATA], namespace=CacheNamespace.EXTERNAL_DATA)
 async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[IfixitGuideRead]:
-    """Return up to five iFixit guides for a search. Raises ``httpx.HTTPError`` on failure.
+    """Return up to five iFixit guides for a search, unfiltered for relevance.
 
-    A failure raises rather than returning an empty list, so it is never cached.
+    Raises ``httpx.HTTPError`` or ``IfixitUnavailableError`` on failure rather than
+    returning an empty list, so a failure is never cached. A rate limit, server error or
+    timeout also pauses every search for ``IFIXIT_BACKOFF_SECONDS``.
     """
     await _ifixit_throttle.wait()
-    response = await http_client.get(
-        f"{IFIXIT_SEARCH_URL}{quote(query, safe='')}",
-        params={"filter": "guide", "limit": IFIXIT_GUIDE_LIMIT},
-        timeout=5.0,
-    )
-    response.raise_for_status()
-    guides = [
-        IfixitGuideRead(
-            title=item["title"],
-            url=item["url"],
-            author=item.get("username") or None,
-            difficulty=item.get("difficulty") or None,
-            device=item.get("category") or None,
+    try:
+        response = await http_client.get(
+            f"{IFIXIT_SEARCH_URL}{quote(query, safe='')}",
+            params={"filter": "guide", "limit": IFIXIT_GUIDE_LIMIT},
+            timeout=5.0,
         )
-        for item in response.json().get("results", [])
-        if item.get("dataType") == IFIXIT_GUIDE_TYPE and item.get("url", "").startswith("https://www.ifixit.com/")
+        response.raise_for_status()
+    except HTTPError as error:
+        if _is_upstream_trouble(error):
+            _ifixit_throttle.pause(IFIXIT_BACKOFF_SECONDS)
+        raise
+    try:
+        results = _IfixitSearchResponse.model_validate_json(response.content).results
+    except ValidationError as error:
+        msg = "iFixit sent a search response R9lab cannot read"
+        raise IfixitUnavailableError(msg) from error
+    return [
+        IfixitGuideRead(
+            title=item.title,
+            url=item.url,
+            author=item.username or None,
+            difficulty=item.difficulty or None,
+            device=item.category or None,
+        )
+        for item in results
+        if item.dataType == IFIXIT_GUIDE_TYPE and item.title and item.url.startswith("https://www.ifixit.com/")
     ]
-    # The search also returns loose matches (a PlayStation guide for a laptop model), so a
-    # guide must share a word with the query in its title or device.
-    query_words = _words(query)
-    return [guide for guide in guides if query_words & _words(f"{guide.title} {guide.device or ''}")]
+
+
+class _IfixitSearchResult(BaseModel):
+    dataType: str = ""  # noqa: N815 # iFixit's field name
+    title: str = ""
+    url: str = ""
+    username: str | None = None
+    difficulty: str | None = None
+    category: str | None = None
+
+
+class _IfixitSearchResponse(BaseModel):
+    results: list[_IfixitSearchResult] = []
 
 
 def _words(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.casefold()))
+    # One-letter tokens ("3" in "Games Console 3") match too much to count.
+    return {word for word in re.findall(r"\w+", text.casefold()) if len(word) > 1}
+
+
+def relevant_guides(guides: list[IfixitGuideRead], *, query: str, brand: str | None) -> list[IfixitGuideRead]:
+    """Drop the search's loose matches: a guide's device must share a word with the query.
+
+    The search also returns guides for other devices (a PlayStation guide for a laptop
+    model). Brand words do not count, or every guide for any product of that brand would
+    pass, and the device is checked rather than the title, or "battery" would match every
+    battery guide. A guide without a device falls back to its title.
+    """
+    wanted = _words(query) - _words(brand or "") or _words(query)
+    return [guide for guide in guides if wanted & _words(guide.device or guide.title)]
 
 
 def ifixit_queries(*, brand: str | None, model: str | None, name: str | None, product_type: str | None) -> list[str]:
-    """Return search terms from most to least specific, without blanks or repeats."""
+    """Return search terms from most to least specific, without blanks, repeats or word-less terms."""
     # A brand alone matches thousands of guides, so it only counts with a model.
     brand_model = f"{brand} {model}" if brand and brand.strip() and model and model.strip() else None
     candidates = [brand_model, name, product_type]
     queries: list[str] = []
     for candidate in candidates:
-        term = " ".join((candidate or "").split())
-        if term and term.casefold() not in (q.casefold() for q in queries):
+        term = " ".join((candidate or "").split())[:IFIXIT_MAX_QUERY_LENGTH].strip()
+        if _words(term) and term.casefold() not in (q.casefold() for q in queries):
             queries.append(term)
     return queries
