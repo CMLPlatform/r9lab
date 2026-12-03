@@ -4,8 +4,9 @@ import { Platform } from 'react-native';
 import { CenteredSpinner } from '@/components/base/CenteredSpinner';
 import { announceDiscardedQueuedItems } from '@/features/products/queries';
 import { getToken } from '@/services/api/auth/authRefresh';
-import { hasWebSessionFlag } from '@/services/api/auth/authSession';
+import { hasWebSessionFlag, resetWebViewer } from '@/services/api/auth/authSession';
 import { getUser } from '@/services/api/auth/authUser';
+import { onWebSessionChange } from '@/services/api/auth/webSessionChanges';
 import { forgetSavedVersions } from '@/services/api/saving';
 import { clearPersistedUserData } from '@/services/storage';
 import type { User } from '@/types/User';
@@ -14,9 +15,13 @@ import { AuthContext } from './auth';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | undefined>(undefined);
-  const [isLoading, setIsLoading] = useState(true);
+  const [initializing, setInitializing] = useState(true);
+  const [viewerCheck, setViewerCheck] = useState<'pending' | 'failed'>();
+  const isLoading = initializing || viewerCheck !== undefined;
   const queryClient = useQueryClient();
   const prevUserIdRef = useRef<string | undefined>(undefined);
+
+  const viewerChange = useRef(0);
 
   // The `ownedBy: 'me'` mapping baked into cached products is stale when the user changes.
   useEffect(() => {
@@ -46,50 +51,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient.invalidateQueries({ queryKey: ['component'] });
   }, [user, isLoading, queryClient]);
 
-  useEffect(() => {
-    const initializeAuth = async () => {
-      try {
-        setIsLoading(true);
+  const finishViewerCheck = useCallback((viewer: User | undefined, checking: boolean) => {
+    if (checking && !viewer && hasWebSessionFlag()) {
+      // A timeout or 5xx leaves the session flag set. Keep drafts and queued saves for a retry.
+      setViewerCheck('failed');
+    } else {
+      setUser(viewer);
+      setViewerCheck(undefined);
+    }
+    setInitializing(false);
+  }, []);
 
-        if (Platform.OS === 'web') {
-          // Web uses HTTP-only cookies; a client-visible flag set on login
-          // decides whether to attempt auto-login (avoids 401s for visitors).
-          const hasSession = hasWebSessionFlag();
-          if (hasSession) {
-            const userData = await getUser(true);
-            setUser(userData);
-          } else {
-            setUser(undefined);
-          }
-        } else {
-          const token = await getToken();
-          // No token: guest, skip the 401.
-          if (!token) {
-            setUser(undefined);
-            return;
-          }
-          const userData = await getUser(true);
-          setUser(userData);
+  useEffect(() => {
+    let mounted = true;
+    const initializeAuth = async (changedSession?: boolean) => {
+      if (changedSession === true && !hasWebSessionFlag()) return;
+      const current = ++viewerChange.current;
+      let viewer: User | undefined;
+      try {
+        if (changedSession !== undefined) {
+          // A different tab changed the shared cookie. Drop responses keyed to the old viewer.
+          setViewerCheck(changedSession ? 'pending' : undefined);
+          resetWebViewer(changedSession);
+          queryClient.removeQueries({ queryKey: ['revisions'] });
         }
+        const hasSession =
+          changedSession ?? (Platform.OS === 'web' ? hasWebSessionFlag() : await getToken());
+        if (hasSession) viewer = await getUser(true);
       } catch (error) {
         logError('[AuthProvider] Initialization error:', error);
-        setUser(undefined);
-      } finally {
-        setIsLoading(false);
       }
+      if (mounted && current === viewerChange.current)
+        finishViewerCheck(viewer, changedSession === true);
     };
     void initializeAuth();
-  }, []);
+    const unsubscribe = onWebSessionChange((signedIn) => void initializeAuth(signedIn));
+    return () => {
+      mounted = false;
+      unsubscribe?.();
+    };
+  }, [queryClient, finishViewerCheck]);
 
-  const refetch = useCallback(async (forceRefresh = true) => {
-    const userData = await getUser(forceRefresh);
-    setUser(userData);
-    return userData;
-  }, []);
+  const refetch = useCallback(
+    async (forceRefresh = true) => {
+      const current = ++viewerChange.current;
+      const checking = viewerCheck !== undefined;
+      if (checking) setViewerCheck('pending');
+      const viewer = await getUser(checking || forceRefresh);
+      if (current !== viewerChange.current) return;
+      finishViewerCheck(viewer, checking);
+      return viewer;
+    },
+    [viewerCheck, finishViewerCheck],
+  );
 
-  const contextValue = useMemo(() => ({ user, isLoading, refetch }), [user, isLoading, refetch]);
+  const contextValue = useMemo(
+    () => ({
+      user,
+      isLoading,
+      refetch,
+      retrySession: viewerCheck === 'failed' ? refetch : undefined,
+    }),
+    [user, isLoading, refetch, viewerCheck],
+  );
 
-  if (isLoading) {
+  if (initializing) {
     return <CenteredSpinner />;
   }
 

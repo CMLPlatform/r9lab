@@ -94,6 +94,25 @@ describe('authRefresh', () => {
     expect(session().persistStoredAccessToken).not.toHaveBeenCalled();
   });
 
+  it.each(['request', 'refresh'])(
+    'ignores a %s rejection from an earlier browser session',
+    async (stage) => {
+      storage().isWeb.mockReturnValue(true);
+      const { fetchWithTimeout } = request();
+      if (stage === 'refresh')
+        fetchWithTimeout.mockResolvedValueOnce({ status: 401, ok: false } as never);
+      fetchWithTimeout.mockImplementationOnce(async () => {
+        authRuntime.authGeneration++;
+        return { status: 401, ok: false };
+      });
+
+      await expect(fetchWithAuth('http://example.test')).resolves.toMatchObject({ status: 401 });
+      expect(fetchWithTimeout).toHaveBeenCalledTimes(stage === 'refresh' ? 2 : 1);
+      expect(session().setWebSessionFlag).not.toHaveBeenCalled();
+      expect(authRuntime.explicitlyLoggedOut).toBe(false);
+    },
+  );
+
   it('on web marks the session live without persisting any token', async () => {
     const { fetchWithTimeout } = request();
     storage().isWeb.mockReturnValue(true);

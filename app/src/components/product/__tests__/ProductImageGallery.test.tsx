@@ -174,6 +174,36 @@ describe('ProductImageGallery — RPi capture + gallery / AsyncStorage', () => {
     expect(screen.getByLabelText('Select Recycled Aluminum Laptop Stand 2')).toBeOnTheScreen();
   });
 
+  it('shows only the selected image’s saved description in view mode', async () => {
+    const product: Product = {
+      ...baseProduct,
+      images: [
+        { url: 'file://front.jpg', description: 'Front of the stand' },
+        { url: 'file://side.jpg', description: '   ' },
+        { url: 'file://hinge.jpg', description: 'Hinge with cover removed' },
+      ],
+    };
+    const gallery = (editMode: boolean) => (
+      <ProductImageGallery product={product} editMode={editMode} />
+    );
+    await renderWithProviders(gallery(false), { withDialog: true });
+
+    expect(screen.getByText('Front of the stand')).toBeOnTheScreen();
+    expect(screen.queryByText('Hinge with cover removed')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Next image'));
+    expect(screen.queryByText('Front of the stand')).toBeNull();
+    expect(screen.queryByText('Hinge with cover removed')).toBeNull();
+    const fallbackLabel = `${product.name} 2`;
+    expect(screen.getByLabelText(`View ${fallbackLabel}`)).toBeOnTheScreen();
+    expect(screen.queryByText(fallbackLabel)).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Select Hinge with cover removed'));
+    expect(screen.getByText('Hinge with cover removed')).toBeOnTheScreen();
+    await screen.rerender(gallery(true));
+    expect(screen.queryByText('Hinge with cover removed')).toBeNull();
+    expect(screen.getByLabelText('Delete photo')).toBeOnTheScreen();
+  });
+
   // ── Delete ─────────────────────────────────────────────────────────────────
 
   it('delete button removes the image at the selected index', async () => {

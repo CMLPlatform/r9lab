@@ -1,14 +1,29 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react-native';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
+import { HttpResponse, http } from 'msw';
 import type React from 'react';
+import { Text } from 'react-native';
+import ProductEditHistory from '@/components/product/detail/ProductEditHistory';
+import { API_URL } from '@/config';
 import { AuthProvider } from '@/context/AuthProvider';
 import { useAuth } from '@/context/auth';
 import { announceDiscardedQueuedItems } from '@/features/products/queries';
 import { getToken } from '@/services/api/auth/authRefresh';
 import { hasWebSessionFlag } from '@/services/api/auth/authSession';
 import { getUser } from '@/services/api/auth/authUser';
+import { baseProduct } from '@/test-utils/fixtures';
+import { mockPlatform, restorePlatform } from '@/test-utils/platform';
+import { server } from '@/test-utils/server';
 import type { User } from '@/types/User';
 
 jest.mock('@/services/api/auth/authRefresh', () => ({
@@ -16,6 +31,7 @@ jest.mock('@/services/api/auth/authRefresh', () => ({
 }));
 jest.mock('@/services/api/auth/authSession', () => ({
   hasWebSessionFlag: jest.fn(),
+  resetWebViewer: jest.fn(),
 }));
 jest.mock('@/services/api/auth/authUser', () => ({
   getUser: jest.fn(),
@@ -148,4 +164,103 @@ describe('AuthProvider — sign-out cache clearing', () => {
     expect(clearSpy).not.toHaveBeenCalled();
     expect(removeManySpy).not.toHaveBeenCalled();
   });
+});
+
+it('hides the old viewer during a cross-tab sign-in and ignores a late response after sign-out', async () => {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const events = new EventTarget();
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: events });
+  mockPlatform('web');
+  const signal = (newValue: string) => {
+    events.dispatchEvent(
+      Object.assign(new Event('storage'), { key: 'r9lab-viewer-change', newValue }),
+    );
+  };
+  try {
+    mockedHasWebSessionFlag.mockReturnValue(true);
+    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+    const product = { ...baseProduct, version: 2 };
+    server.use(
+      http.get(`${API_URL}/products/${product.id}/revisions`, () =>
+        HttpResponse.json({ items: [], total: 0, page: 1, size: 50, pages: 0 }),
+      ),
+    );
+    const historyKey = [
+      'revisions',
+      product.role,
+      product.id,
+      product.version,
+      signedInUser.id,
+      false,
+    ];
+    client.setQueryData(historyKey, {
+      items: [
+        {
+          id: 1,
+          created_at: '2026-11-19',
+          changed_fields: ['weight_g'],
+          snapshot: { weight_g: 13 },
+        },
+      ],
+      total: 1,
+    });
+    function Viewer() {
+      const { user, isLoading } = useAuth();
+      return <Text>{isLoading ? 'Checking viewer' : (user?.username ?? 'Guest')}</Text>;
+    }
+    await render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <Viewer />
+          <ProductEditHistory product={product} />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Weight saved: 13 g')).toBeOnTheScreen();
+    onlineManager.setOnline(false);
+    const save = client.getMutationCache().build(client, { mutationFn: async () => 'saved' });
+    void save.execute(undefined);
+    mockedGetUser.mockResolvedValueOnce(undefined);
+    await act(() => signal('signed-in'));
+    expect(await screen.findByText("Couldn't confirm your session")).toBeOnTheScreen();
+    expect(screen.queryByText('Weight saved: 13 g')).toBeNull();
+    expect(client.getQueryData(historyKey)).toBeUndefined();
+    expect(client.getMutationCache().getAll()).toContain(save);
+    expect(save.state.isPaused).toBe(true);
+    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('tester')).toBeOnTheScreen();
+    onlineManager.setOnline(true);
+
+    let resolveViewer!: (value: User) => void;
+    mockedGetUser.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveViewer = resolve;
+      }),
+    );
+
+    await act(() => signal('signed-in'));
+    expect(client.getQueryData(historyKey)).toBeUndefined();
+    expect(screen.queryByText('tester')).toBeNull();
+    expect(screen.getByText('Checking viewer')).toBeOnTheScreen();
+
+    await act(() => signal('signed-out'));
+    expect(await screen.findByText('Guest')).toBeOnTheScreen();
+    await act(() => resolveViewer(signedInUser));
+    expect(screen.getByText('Guest')).toBeOnTheScreen();
+    mockedHasWebSessionFlag.mockReturnValue(false);
+    const priorCalls = mockedGetUser.mock.calls.length;
+    await act(() => signal('signed-in'));
+    expect(mockedGetUser).toHaveBeenCalledTimes(priorCalls);
+    expect(screen.getByText('Guest')).toBeOnTheScreen();
+  } finally {
+    onlineManager.setOnline(true);
+    await cleanup();
+    restorePlatform();
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
 });

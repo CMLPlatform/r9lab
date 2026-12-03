@@ -36,6 +36,8 @@ export async function getUser(forceRefresh = false): Promise<User | undefined> {
         headers: { Accept: 'application/json' },
       });
 
+      if (authRuntime.authGeneration !== capturedGeneration) return;
+      if (authRuntime.getUserSequence !== sequence) return authRuntime.user;
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
           // Definitive rejection: the session is gone.
@@ -47,8 +49,6 @@ export async function getUser(forceRefresh = false): Promise<User | undefined> {
         }
         return;
       }
-
-      if (authRuntime.authGeneration !== capturedGeneration) return;
 
       const data = (await response.json().catch((err: unknown) => {
         logError('[GetUser] Failed to parse response:', err);

@@ -5,8 +5,8 @@ import {
   reachProductsPage,
 } from './helpers';
 
-const TRANSPARENT_GIF_DATA_URL =
-  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+const GALLERY_IMAGE_PATH = '/uploads/gallery-fixture.gif';
+const GALLERY_IMAGE = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 
 const galleryListProduct = {
   id: 1,
@@ -41,15 +41,21 @@ const galleryListProduct = {
   images: [
     {
       id: 10,
-      image_url: TRANSPARENT_GIF_DATA_URL,
-      thumbnail_url: TRANSPARENT_GIF_DATA_URL,
+      image_url: GALLERY_IMAGE_PATH,
+      thumbnail_url: GALLERY_IMAGE_PATH,
       description: 'Front view',
     },
     {
       id: 11,
-      image_url: TRANSPARENT_GIF_DATA_URL,
-      thumbnail_url: TRANSPARENT_GIF_DATA_URL,
+      image_url: GALLERY_IMAGE_PATH,
+      thumbnail_url: GALLERY_IMAGE_PATH,
       description: 'Back view',
+    },
+    {
+      id: 12,
+      image_url: GALLERY_IMAGE_PATH,
+      thumbnail_url: GALLERY_IMAGE_PATH,
+      description: '',
     },
   ],
   videos: [],
@@ -59,36 +65,61 @@ const galleryListProduct = {
     description: 'A handheld personal computer.',
   },
   owner_username: 'alice',
-  thumbnail_url: TRANSPARENT_GIF_DATA_URL,
+  thumbnail_url: GALLERY_IMAGE_PATH,
 };
 
 async function mockGalleryProductApi(page: Page) {
-  await page.route('http://127.0.0.1:18010/products?*', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        items: [galleryListProduct],
-        total: 1,
-        page: 1,
-        size: 24,
-        pages: 1,
-      }),
-    });
-  });
+  await page.route(
+    (url) => url.pathname === '/v1/products',
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [galleryListProduct],
+          total: 1,
+          page: 1,
+          size: 24,
+          pages: 1,
+        }),
+      });
+    },
+  );
 
-  await page.route('http://127.0.0.1:18010/products/1?*', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(galleryListProduct),
-    });
-  });
+  await page.route(
+    (url) => url.pathname === '/v1/products/1',
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(galleryListProduct),
+      });
+    },
+  );
+  await page.route(
+    (url) => url.pathname === GALLERY_IMAGE_PATH,
+    (route) => route.fulfill({ contentType: 'image/gif', body: GALLERY_IMAGE }),
+  );
 }
 
 test.describe('Product gallery (e2e)', { tag: '@cross-browser' }, () => {
   // Increase the per-test timeout for slower CI environments
   test.setTimeout(60_000);
+  test('the visible description follows the selected photo', async ({ page }) => {
+    await mockGalleryProductApi(page);
+    await reachProductsPage(page);
+    await openProductByNameFromProductsPage(page, 'iPhone 12');
+
+    await expect(page.getByText('Front view', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Select Back view' }).click();
+    await expect(page.getByText('Back view', { exact: true })).toBeVisible();
+    await expect(page.getByText('Front view', { exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Select iPhone 12 3' }).click();
+    await expect(page.getByText('Back view', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'View iPhone 12 3' })).toBeVisible();
+  });
+
   test('opens and closes lightbox from product page', async ({ page }) => {
     await mockGalleryProductApi(page);
     await reachProductsPage(page);
@@ -112,4 +143,18 @@ test.describe('Product gallery (e2e)', { tag: '@cross-browser' }, () => {
     await page.keyboard.press('Escape');
     await expect(page.getByLabel('Close lightbox')).not.toBeVisible();
   });
+});
+
+test('the description follows a horizontal scroll in the gallery', async ({ page }) => {
+  await mockGalleryProductApi(page);
+  await reachProductsPage(page);
+  await openProductByNameFromProductsPage(page, 'iPhone 12');
+
+  await expect(page.getByText('Front view', { exact: true })).toBeVisible();
+  const firstPhoto = page.getByRole('button', { name: 'View Front view' });
+  await firstPhoto.hover();
+  const photoWidth = await firstPhoto.evaluate((photo) => photo.clientWidth);
+  await page.mouse.wheel(photoWidth, 0);
+  await expect(page.getByText('Back view', { exact: true })).toBeVisible();
+  await expect(page.getByText('Front view', { exact: true })).toHaveCount(0);
 });

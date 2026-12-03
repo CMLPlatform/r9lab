@@ -1,6 +1,14 @@
 import { Image } from 'expo-image';
-import { memo, type RefObject, useCallback, useMemo } from 'react';
-import { ActivityIndicator, Pressable, type StyleProp, View, type ViewStyle } from 'react-native';
+import { memo, type RefObject, useCallback, useEffect, useMemo } from 'react';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  type StyleProp,
+  View,
+  type ViewStyle,
+} from 'react-native';
+import { useDebouncedCallback } from 'use-debounce';
 import { AppText } from '@/components/base/AppText';
 import { Icon, type IconName } from '@/components/base/Icon';
 import ImagePlaceholder from '@/components/base/ImagePlaceholder';
@@ -162,6 +170,11 @@ export function ProductImageGalleryContent({
   const theme = useAppTheme();
   const styles = createGalleryStyles(theme);
 
+  // React Native Web doesn't emit the native drag/momentum events. Wait for
+  // the scroll to settle before changing the caption and saving the position.
+  const settleWebScroll = useDebouncedCallback(onScrollEnd, 120);
+  useEffect(() => () => settleWebScroll.cancel(), [settleWebScroll]);
+
   const setGalleryRef = useCallback(
     (instance: ScrollableListHandle | null) => {
       galleryRef.current = instance;
@@ -209,8 +222,9 @@ export function ProductImageGalleryContent({
         keyExtractor={galleryItemKeyExtractor}
         getItemLayout={getItemLayout}
         renderItem={renderItem}
-        onMomentumScrollEnd={onScrollEnd}
-        onScrollEndDrag={onScrollEnd}
+        onScroll={Platform.OS === 'web' ? settleWebScroll : undefined}
+        onMomentumScrollEnd={Platform.OS === 'web' ? undefined : onScrollEnd}
+        onScrollEndDrag={Platform.OS === 'web' ? undefined : onScrollEnd}
       />
 
       {imageCount > 1 ? (

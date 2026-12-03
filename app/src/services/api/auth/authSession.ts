@@ -8,6 +8,7 @@ import {
   setSessionItem,
 } from '@/services/storage';
 import { authRuntime } from './authRuntime';
+import { announceWebSessionChange } from './webSessionChanges';
 
 export const ACCESS_TOKEN_KEY = 'access_token';
 export const REFRESH_TOKEN_KEY = 'refresh_token';
@@ -70,9 +71,17 @@ export function hasWebSessionFlag() {
   return Boolean(getSessionItem(WEB_SESSION_FLAG));
 }
 
+export function resetWebViewer(signedIn: boolean) {
+  authRuntime.authGeneration++;
+  authRuntime.user = undefined;
+  authRuntime.getUserPromise = null;
+  authRuntime.explicitlyLoggedOut = !signedIn;
+  setWebSessionFlag(signedIn);
+}
+
 /** Record that a live browser session exists (password login, MFA challenge, OAuth). */
 export function markWebSessionActive(): void {
   if (!isWeb()) return;
-  authRuntime.explicitlyLoggedOut = false;
-  setWebSessionFlag(true);
+  resetWebViewer(true);
+  announceWebSessionChange(true);
 }

@@ -3,14 +3,17 @@ import { screen } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
 import ProductMetaData from '@/components/product/detail/ProductMetaData';
 import { API_URL } from '@/config';
+import { AuthContext } from '@/context/auth';
 import {
   baseProduct as _base,
   getHostByType,
+  mockUser,
   renderWithProviders,
   setupUser,
 } from '@/test-utils/index';
 import { server } from '@/test-utils/server';
 import type { Product } from '@/types/Product';
+import type { User } from '@/types/User';
 
 const baseProduct: Product = { ..._base, id: 42 };
 const PRODUCT_ID_PATTERN = /Product ID:/;
@@ -24,6 +27,7 @@ const MODERATOR_PATTERN = /A moderator/;
 const NO_EDITS_PATTERN = /No edits recorded/;
 const SHOW_HISTORY_PATTERN = /Show edit history$/;
 const HIDE_HISTORY_PATTERN = /Hide edit history$/;
+const WEIGHT_SAVED_PATTERN = /^Weight saved:/;
 
 describe('ProductMetaData', () => {
   it('shows the product ID', async () => {
@@ -87,6 +91,90 @@ describe('ProductMetaData', () => {
       by_moderator: false,
       editor_username: null,
       ...over,
+    });
+
+    function asViewer(product: Product, viewer: User) {
+      return (
+        <AuthContext.Provider
+          value={{
+            user: viewer,
+            isLoading: false,
+            refetch: async () => undefined,
+          }}
+        >
+          <ProductMetaData product={product} />
+        </AuthContext.Provider>
+      );
+    }
+
+    it('shows only saved and explicitly cleared weights for component weight edits', async () => {
+      const items = [
+        { weight_g: 17.25 },
+        { weight_g: null },
+        {},
+        null,
+        { weight_g: '12' },
+        { weight_g: 0 },
+        { weight_g: -4 },
+      ].map((snapshot, id) => revision({ id, changed_fields: ['weight_g'], snapshot }));
+      items.push(
+        revision({ id: items.length, changed_fields: ['name'], snapshot: { weight_g: 94 } }),
+      );
+      server.use(
+        http.get(`${API_URL}/components/42/revisions`, () =>
+          HttpResponse.json({ items, total: items.length, page: 1, size: 50, pages: 1 }),
+        ),
+      );
+      const component = { ...baseProduct, role: 'component' as const, updatedAt: '2026-11-19' };
+      await renderWithProviders(asViewer(component, mockUser()));
+      await user.press(screen.getByRole('button', { name: SHOW_HISTORY_PATTERN }));
+
+      expect(await screen.findAllByText('Changed weight')).toHaveLength(7);
+      expect(screen.getAllByText(WEIGHT_SAVED_PATTERN)).toHaveLength(1);
+      expect(screen.getByText('Weight saved: 17.25 g')).toBeOnTheScreen();
+      expect(screen.getAllByText('Weight cleared')).toHaveLength(1);
+      expect(screen.getByText('Changed name')).toBeOnTheScreen();
+    });
+
+    it.each([
+      ['another account takes over', mockUser({ id: 'owner' }), mockUser({ id: 'other' })],
+      [
+        'the viewer loses admin access',
+        mockUser({ isSuperuser: true, mfaEnabled: true }),
+        mockUser(),
+      ],
+    ] as const)('drops saved product weights when %s', async (_label, first, next) => {
+      const product = { ...baseProduct, updatedAt: '2026-11-19' };
+      const history = (snapshot: { weight_g: number } | null) =>
+        HttpResponse.json({
+          items: [revision({ changed_fields: ['weight_g'], snapshot })],
+          total: 1,
+          page: 1,
+          size: 50,
+          pages: 1,
+        });
+      server.use(http.get(`${API_URL}/products/42/revisions`, () => history({ weight_g: 43 })));
+      const view = await renderWithProviders(asViewer(product, first));
+      await user.press(screen.getByRole('button', { name: SHOW_HISTORY_PATTERN }));
+      expect(await screen.findByText('Weight saved: 43 g')).toBeOnTheScreen();
+
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get(`${API_URL}/products/42/revisions`, async () => {
+          await pending;
+          return history(null);
+        }),
+      );
+      await view.rerender(asViewer(product, next));
+      expect(screen.queryByText('Weight saved: 43 g')).toBeNull();
+      expect(screen.getByTestId('edit-history-loading')).toBeOnTheScreen();
+      release();
+      expect(await screen.findByText('Changed weight')).toBeOnTheScreen();
+      expect(screen.queryByText(WEIGHT_SAVED_PATTERN)).toBeNull();
+      expect(screen.queryByText('Weight cleared')).toBeNull();
     });
 
     it('lists edits with their editor and changed fields from the "Last updated" date', async () => {
