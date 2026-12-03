@@ -175,8 +175,20 @@ def _filter_sql(search: str | None, order_by: SortingValues | None) -> str:
 
 def test_rank_ordering_applied_when_search_and_no_order_by() -> None:
     """Exact code rank precedes text relevance if the caller does not sort."""
+    statement = apply_filter(select(Product), ProductFilter().with_search("chair"))
+    assert _sql(statement).endswith("ORDER BY exact_search_match DESC, ts_rank_score DESC")
+    rank = _compiled(statement.selected_columns["ts_rank_score"])
+    assert str(rank).startswith("ts_rank(product.search_vector, ")
+    assert list(rank.params.values()) == ["public.relab", "chair"]
+
+
+def test_explicit_search_columns_disable_identity_matching(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A contains search must use only the requested columns, not product identities."""
+    monkeypatch.setattr(ProductFilter, "search_columns", (Product.name,))
     sql = _filter_sql("chair", None)
-    assert "ORDER BY exact_search_match DESC, ts_rank_score DESC" in sql
+    assert "product.name ILIKE" in sql
+    assert "r9lab_product_lookup_keys" not in sql
+    assert "ts_rank_score" not in sql
 
 
 def test_rank_ordering_not_applied_when_explicit_field_given() -> None:
