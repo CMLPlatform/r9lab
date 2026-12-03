@@ -2689,6 +2689,25 @@
         "title": "ComponentReadWithRelationshipsAndFlatComponents",
         "type": "object"
       },
+      "CountRead": {
+        "description": "A coded value and how many records carry it.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "count"
+        ],
+        "title": "CountRead",
+        "type": "object"
+      },
       "EmailValidationRequest": {
         "description": "Body for the pre-registration email validation check.",
         "properties": {
@@ -2725,6 +2744,33 @@
           "detail"
         ],
         "title": "ErrorModel",
+        "type": "object"
+      },
+      "FaultsRead": {
+        "description": "The most frequent coded faults from an Open Repair fault-coding quest.",
+        "properties": {
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "top": {
+            "items": {
+              "$ref": "#/components/schemas/CountRead"
+            },
+            "title": "Top",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "records",
+          "top"
+        ],
+        "title": "FaultsRead",
         "type": "object"
       },
       "FileRead": {
@@ -2903,6 +2949,97 @@
         "maxLength": 250,
         "minLength": 1,
         "type": "string"
+      },
+      "IfixitGuideRead": {
+        "description": "One iFixit guide, as a link with its credit.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "url",
+          "author",
+          "difficulty",
+          "device"
+        ],
+        "title": "IfixitGuideRead",
+        "type": "object"
+      },
+      "IfixitGuidesRead": {
+        "description": "iFixit guides that match the product, and the search to see more.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "guides": {
+            "items": {
+              "$ref": "#/components/schemas/IfixitGuideRead"
+            },
+            "title": "Guides",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "search_url": {
+            "title": "Search Url",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceRead"
+          }
+        },
+        "required": [
+          "query",
+          "search_url",
+          "available",
+          "guides",
+          "source"
+        ],
+        "title": "IfixitGuidesRead",
+        "type": "object"
       },
       "ImageRead": {
         "description": "Schema for reading image information.",
@@ -3941,6 +4078,63 @@
           "account_email"
         ],
         "title": "OAuthAccountRead",
+        "type": "object"
+      },
+      "OpenRepairOutcomesRead": {
+        "description": "Repair outcomes at community repair events for the product's ORDS category.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "end_of_life": {
+            "title": "End Of Life",
+            "type": "integer"
+          },
+          "faults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FaultsRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fixed": {
+            "title": "Fixed",
+            "type": "integer"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          },
+          "repairable": {
+            "title": "Repairable",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceRead"
+          },
+          "top_barriers": {
+            "items": {
+              "$ref": "#/components/schemas/CountRead"
+            },
+            "title": "Top Barriers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "category",
+          "records",
+          "fixed",
+          "repairable",
+          "end_of_life",
+          "top_barriers",
+          "faults",
+          "source"
+        ],
+        "title": "OpenRepairOutcomesRead",
         "type": "object"
       },
       "Page_CategoryReadWithRecursiveSubCategories_": {
@@ -6026,6 +6220,37 @@
         "title": "RelayPublicKeyJWK",
         "type": "object"
       },
+      "RepairResourcesRead": {
+        "description": "Public repair information about products like this one. Not R9lab data.",
+        "properties": {
+          "ifixit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IfixitGuidesRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_repair": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenRepairOutcomesRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ifixit",
+          "open_repair"
+        ],
+        "title": "RepairResourcesRead",
+        "type": "object"
+      },
       "SeriesPoint": {
         "description": "Aggregated metrics for one period of a time series.",
         "properties": {
@@ -6108,6 +6333,51 @@
           "series"
         ],
         "title": "SeriesResponse",
+        "type": "object"
+      },
+      "SourceRead": {
+        "description": "Who published the data and under which licence.",
+        "properties": {
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "licence_url": {
+            "title": "Licence Url",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "publisher",
+          "url",
+          "licence",
+          "licence_url"
+        ],
+        "title": "SourceRead",
         "type": "object"
       },
       "StepUpRequest": {
@@ -19777,6 +20047,54 @@
           }
         ],
         "summary": "Add single material to product bill of materials",
+        "tags": [
+          "products"
+        ],
+        "x-audience": [
+          "public",
+          "app"
+        ]
+      }
+    },
+    "/v1/products/{product_id}/repair-resources": {
+      "get": {
+        "description": "Return iFixit guides and Open Repair Data outcomes for products like this one.\n\nNeither is R9lab data: each block names its source and licence. iFixit is searched by\nbrand and model, then the product name, then the product type, and the first search\nwith results wins. When iFixit cannot be reached, `ifixit.available` is false and the\nsearch link still works.",
+        "operationId": "get_product_repair_resources_v1_products__product_id__repair_resources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "title": "Product Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepairResourcesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get public repair guides and repair outcomes for a base product",
         "tags": [
           "products"
         ],

@@ -225,6 +225,7 @@ def test_outbound_http_allowlist_defaults_to_known_backend_destinations() -> Non
         "https://api.pwnedpasswords.com/range/",
         "https://raw.githubusercontent.com/disposable/disposable-email-domains/master/domains.txt",
         "https://www.googleapis.com/youtube/v3/",
+        "https://www.ifixit.com/api/2.0/search/",
     )
 
 

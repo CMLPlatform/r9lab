@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 from cashews import Cache
 from cashews.exceptions import UnSecureDataError
 from fastapi_pagination.api import resolve_params
+from httpx import AsyncClient
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
@@ -46,7 +47,7 @@ _route_query_names: dict[int, tuple[object, frozenset[str]]] = {}
 _cache_state = {"initialized": False}
 
 
-_EXCLUDED_TYPES = (AsyncSession, Request, Response)
+_EXCLUDED_TYPES = (AsyncClient, AsyncSession, Request, Response)
 
 
 def _setup_cache_backend(backend_location: str) -> None:
