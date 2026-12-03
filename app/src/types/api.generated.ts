@@ -2416,8 +2416,9 @@ export interface paths {
      * @description Return iFixit guides and Open Repair Data outcomes for products like this one.
      *
      *     Neither is R9lab data: each block names its source and licence. iFixit is searched by
-     *     brand and model, then the product name, then the product type, and the first search
-     *     with matching guides wins. When iFixit cannot be reached, `ifixit.available` is false
+     *     brand and model, then the product name, then the product type. The first search with
+     *     matching guides wins. For a model or a name more specific than the type, guides
+     *     must match the device. When iFixit cannot be reached, `ifixit.available` is false
      *     and the search link still works.
      */
     get: operations['get_product_repair_resources_v1_products__product_id__repair_resources_get'];
@@ -3160,7 +3161,7 @@ export interface components {
      * @description Cache namespace identifiers for different application areas.
      * @enum {string}
      */
-    CacheNamespace: 'reference-data' | 'stats' | 'profile-stats' | 'external-data';
+    CacheNamespace: 'reference-data' | 'stats' | 'profile-stats';
     /**
      * CameraConnectionStatus
      * @description Camera connection status.

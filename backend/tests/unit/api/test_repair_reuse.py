@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from fastapi import Response
 from fastapi.routing import APIRoute
 
 from app.api.application import repair_reuse
@@ -29,9 +30,7 @@ from app.api.application.repair_reuse import (
 from app.api.application.routers.repair_reuse import get_product_repair_resources
 from app.api.application.routers.repair_reuse import router as repair_router
 from app.api.auth.services.rate_limiter import API_READ_RATE_LIMIT_DEPENDENCY
-from app.core.cache import clear_cache_namespace, init_cache
 from app.core.clients.http import create_http_client
-from app.core.config.models import CacheNamespace, CacheSettings
 from app.core.constants import DAY
 from scripts.generate import build_open_repair_summary
 
@@ -70,12 +69,12 @@ FICTIONAL_SEARCH = {
 
 @pytest.fixture(autouse=True)
 async def memory_cache(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
-    """Use the in-memory cache, start each test with it empty, and a fresh throttle without the 1 s spacing."""
-    init_cache(None)
-    await clear_cache_namespace(CacheNamespace.EXTERNAL_DATA)
+    """Start with an empty guide cache and no throttle spacing."""
+    monkeypatch.setattr(repair_reuse, "_cached_ifixit_guides", {})
     monkeypatch.setattr(repair_reuse, "_ifixit_throttle", _Throttle(0.0, repair_reuse.IFIXIT_MAX_QUEUE_SECONDS))
     yield
-    await clear_cache_namespace(CacheNamespace.EXTERNAL_DATA)
+    for _, expiry in repair_reuse._cached_ifixit_guides.values():
+        expiry.cancel()
 
 
 def _client(responses: Callable[[httpx.Request], httpx.Response], seen: list[httpx.Request]) -> httpx.AsyncClient:
@@ -98,6 +97,7 @@ def test_queries_skip_a_brand_without_a_model() -> None:
     """A brand alone would match thousands of unrelated guides."""
     assert ifixit_queries(brand="Acme", model=None, name="  ", product_type=None) == []
     assert ifixit_queries(brand="Acme", model="", name="Old kettle", product_type=None) == ["Old kettle"]
+    assert ifixit_queries(brand=None, model="K-3000", name="Old kettle", product_type=None) == ["K-3000", "Old kettle"]
 
 
 def test_queries_skip_wordless_terms_and_cap_length() -> None:
@@ -134,8 +134,8 @@ def _found(title: str, device: str | None) -> IfixitGuideRead:
         ),
         (_found("Galaxy S9 Battery Replacement", "Galaxy S9"), "Example Galaxy S10", "Example", False),
         (_found("Acme Phone 12 Pro Screen Replacement", "Acme Phone 12 Pro"), "Acme Phone 12 Pro", "Acme", True),
-        # One-letter words do not count.
-        (_found("Yellow Light of Death Repair", "Games Console 3"), "Example Kettle 3", None, False),
+        (_found("Example Kettle 4 Hinge", "Example Kettle 4"), "Example Kettle 3", None, False),
+        (_found("Example Kettle 3+ Hinge", "Example Kettle 3+"), "Example Kettle 3", None, False),
         # No device: the title decides.
         (_found("Example Kettle 3000 Teardown", None), "Example Kettle 3000", None, True),
     ],
@@ -143,6 +143,72 @@ def _found(title: str, device: str | None) -> IfixitGuideRead:
 def test_relevant_guides_drop_loose_matches(guide: IfixitGuideRead, query: str, brand: str | None, kept: bool) -> None:  # noqa: FBT001 # a parametrized expectation
     """Every query word but the brand must be in the guide's device or title."""
     assert relevant_guides([guide], query=query, brand=brand) == ([guide] if kept else [])
+
+
+@pytest.mark.parametrize(
+    ("model", "name", "category"),
+    [
+        ("Series 7", "Series", "Series 7 Plus"),
+        ("Series 7 Plus", "Series", "Series 7"),
+        ("Series 8", "Series", "Series 7"),
+        ("Series 7", "Series", None),
+        (None, "Northstar Series 7", "Series 7 Pro"),
+    ],
+)
+async def test_endpoint_never_shows_a_different_model_through_a_fallback(
+    model: str | None, name: str, category: str | None
+) -> None:
+    """A title or a broader fallback cannot confirm a known device model or name."""
+    seen: list[httpx.Request] = []
+    search = {"results": [_guide(101, "Series 7 Series 8 Switch Replacement", category=category)]}
+    async with _client(lambda request: httpx.Response(200, json=search, request=request), seen) as client:
+        result = await get_product_repair_resources(
+            product=_product(brand="Northstar", model=model, name=name),
+            session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
+            http_client=client,
+            response=Response(),
+        )
+
+    assert result.ifixit is not None
+    assert result.ifixit.available
+    assert result.ifixit.guides == []
+    assert result.open_repair is not None
+    assert len(seen) == (3 if model else 2)
+
+
+@pytest.mark.parametrize("name", ["Kettle", None])
+async def test_endpoint_shows_type_guides_if_the_record_only_names_the_type(name: str | None) -> None:
+    """A generic record can show guides for devices of that type."""
+    async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), []) as client:
+        result = await get_product_repair_resources(
+            product=_product(name=name),
+            session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
+            http_client=client,
+            response=Response(),
+        )
+
+    assert result.ifixit is not None
+    assert result.ifixit.query == "Kettle"
+    assert len(result.ifixit.guides) == 2
+
+
+@pytest.mark.parametrize("device", ["Northstar Series 7 Plus", "Series 7+", "Series " + chr(0xFF17) + " Plus"])
+def test_relevant_guides_allow_the_same_model_with_provider_spelling(device: str) -> None:
+    """Brand, plus spelling, and full-width digits do not change the device model."""
+    guide = _found("Hinge replacement", device)
+    assert relevant_guides([guide], query="Series", brand="Northstar", model="Series 7+") == [guide]
+
+
+async def test_search_does_not_read_or_write_the_shared_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deployments can put the shared cache on durable Redis."""
+
+    def reject_shared_cache(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("iFixit content must not use the shared cache")
+
+    monkeypatch.setattr("app.core.cache._backend_get", reject_shared_cache)
+    monkeypatch.setattr("app.core.cache._backend.set", reject_shared_cache)
+    async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), []) as client:
+        assert await search_ifixit_guides("Example Kettle 3000", http_client=client)
 
 
 async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
@@ -237,9 +303,20 @@ async def test_rate_limits_and_outages_pause_every_search(
             assert len(seen) == 2
 
 
-def test_ifixit_results_are_cached_no_longer_than_the_terms_allow() -> None:
-    """IFixit's API terms allow caching a response for at most 24 hours."""
-    assert CacheSettings().ttls[CacheNamespace.EXTERNAL_DATA] <= DAY
+async def test_ifixit_cache_evicts_at_its_bound_and_expires_unused_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the per-process cache bounded and delete expired results even without another lookup."""
+    assert repair_reuse.IFIXIT_CACHE_SECONDS < DAY
+    monkeypatch.setattr(repair_reuse, "IFIXIT_CACHE_LIMIT", 1)
+    monkeypatch.setattr(repair_reuse, "IFIXIT_CACHE_SECONDS", 0.01)
+    seen: list[httpx.Request] = []
+    async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), seen) as client:
+        for query in ("first", "second", "first"):
+            await search_ifixit_guides(query, http_client=client)
+            assert len(repair_reuse._cached_ifixit_guides) == 1
+        await asyncio.sleep(0.02)
+
+    assert len(seen) == 3
+    assert not repair_reuse._cached_ifixit_guides
 
 
 async def test_throttle_spaces_calls() -> None:
@@ -249,6 +326,36 @@ async def test_throttle_spaces_calls() -> None:
     await throttle.wait()
     await throttle.wait()
     assert time.monotonic() - start >= 0.05
+
+
+async def test_throttle_books_exact_slots_and_recovers_after_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The queue allows its boundary slot, refuses the next, then resumes at the pause deadline."""
+    sleeps: list[float] = []
+    now = -10.0
+    throttle = _Throttle(2.0, max_wait=4.0)
+
+    async def record_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(repair_reuse, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(repair_reuse, "asyncio", SimpleNamespace(sleep=record_sleep))
+    await throttle.wait()
+    await throttle.wait()
+    await throttle.wait()
+    assert sleeps == [2.0, 4.0]
+    with pytest.raises(IfixitUnavailableError, match="too many iFixit searches queued"):
+        await throttle.wait()
+
+    now = 20.0
+    throttle.pause(6.0)
+    throttle.pause(1.0)
+    now = 25.0
+    with pytest.raises(IfixitUnavailableError, match="holding off after an iFixit failure"):
+        await throttle.wait()
+    now = 26.0
+    await throttle.wait()
+    await throttle.wait()
+    assert sleeps == [2.0, 4.0, 2.0]
 
 
 async def test_a_pause_stops_calls_already_waiting_for_their_slot() -> None:
@@ -299,6 +406,12 @@ def test_open_repair_returns_none_without_a_match(type_name: str | None) -> None
     assert open_repair_outcomes(type_name) is None
 
 
+def test_open_repair_ignores_an_alias_whose_category_was_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An old alias must not break the panel when the upstream category is renamed."""
+    monkeypatch.setitem(repair_reuse.ORDS_CATEGORY_ALIASES, "example device", "removed category")
+    assert open_repair_outcomes("Example device") is None
+
+
 def test_every_alias_points_at_a_category_in_the_summary() -> None:
     """A rebuilt summary that drops or renames a category breaks an alias silently otherwise."""
     categories = json.loads(OPEN_REPAIR_SUMMARY_PATH.read_text(encoding="utf-8"))["categories"]
@@ -336,20 +449,21 @@ async def test_endpoint_falls_back_to_the_next_query_when_one_finds_nothing() ->
     seen: list[httpx.Request] = []
 
     def reply(request: httpx.Request) -> httpx.Response:
-        found = FICTIONAL_SEARCH if "Example" in request.url.path else {"results": []}
+        found = FICTIONAL_SEARCH if "Kettle 3000" not in request.url.path else {"results": []}
         return httpx.Response(200, json=found, request=request)
 
     async with _client(reply, seen) as client:
         result = await get_product_repair_resources(
-            product=_product(brand="Acme", model="K1", name="Example Kettle 3000"),
+            product=_product(brand="Example", model="Kettle 3000", name="Old kettle"),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
+            response=Response(),
         )
 
     assert result.ifixit is not None
-    assert result.ifixit.query == "Example Kettle 3000"
+    assert result.ifixit.query == "Old kettle"
     assert result.ifixit.available is True
-    assert result.ifixit.search_url == "https://www.ifixit.com/Search?query=Example+Kettle+3000"
+    assert result.ifixit.search_url == "https://www.ifixit.com/Search?query=Old+kettle"
     assert len(result.ifixit.guides) == 2
     assert result.ifixit.source.licence == "CC BY-NC-SA 3.0"
     assert result.open_repair is not None
@@ -365,6 +479,7 @@ async def test_endpoint_offers_the_search_link_when_ifixit_is_down() -> None:
             product=_product(name="Example Kettle 3000"),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
+            response=Response(),
         )
 
     assert result.ifixit is not None
@@ -387,6 +502,7 @@ async def test_endpoint_returns_its_database_connection_before_calling_ifixit() 
             product=_product(name="Example Kettle 3000"),
             session=session,  # ty: ignore[invalid-argument-type]
             http_client=client,
+            response=Response(),
         )
 
     assert closed_at_call == [True]
@@ -399,6 +515,7 @@ async def test_endpoint_survives_an_unreadable_ifixit_response() -> None:
             product=_product(name="Example Kettle 3000"),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
+            response=Response(),
         )
 
     assert result.ifixit is not None
@@ -421,6 +538,7 @@ async def test_endpoint_with_nothing_to_search_returns_no_ifixit_block() -> None
             product=_product(product_type_id=None),
             session=_Session(None),  # ty: ignore[invalid-argument-type]
             http_client=client,
+            response=Response(),
         )
 
     assert result.ifixit is None

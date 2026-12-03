@@ -1,5 +1,5 @@
-import { describe, expect, it } from '@jest/globals';
-import { screen, within } from '@testing-library/react-native';
+import { describe, expect, it, jest } from '@jest/globals';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
 import ProductRepairReuse from '@/components/product/detail/ProductRepairReuse';
 import { API_URL } from '@/config';
@@ -125,6 +125,54 @@ describe('ProductRepairReuse', () => {
     expect(await screen.findByText(IFIXIT_DOWN)).toBeTruthy();
     expect(screen.getByText(ANY_SEARCH_LINK)).toBeTruthy();
     expect(screen.queryByTestId('repair-open-repair')).toBeNull();
+  });
+
+  it('lets readers retry iFixit without hiding the repair outcomes', async () => {
+    serve({
+      ...RESOURCES,
+      ifixit: {
+        ...(RESOURCES.ifixit as NonNullable<ApiRepairResources['ifixit']>),
+        available: false,
+        guides: [],
+      },
+    });
+    await renderWithProviders(<ProductRepairReuse product={baseProduct} />);
+    expect(await screen.findByText(IFIXIT_DOWN)).toBeTruthy();
+
+    serve(null, 503);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry iFixit' }));
+    expect(screen.getByTestId('repair-open-repair')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry iFixit' })).toBeEnabled());
+
+    serve(RESOURCES);
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry iFixit' }));
+    expect(await screen.findByText(GUIDE_TITLE)).toBeTruthy();
+    expect(screen.getByTestId('repair-open-repair')).toBeTruthy();
+  });
+
+  it('refetches partial results when the provider backoff ends', async () => {
+    jest.useFakeTimers();
+    try {
+      serve({
+        ...RESOURCES,
+        ifixit: {
+          ...(RESOURCES.ifixit as NonNullable<ApiRepairResources['ifixit']>),
+          available: false,
+          guides: [],
+        },
+      });
+      await renderWithProviders(<ProductRepairReuse product={baseProduct} />);
+      expect(await screen.findByText(IFIXIT_DOWN)).toBeTruthy();
+
+      serve(RESOURCES);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(61_000);
+      });
+      expect(await screen.findByText(GUIDE_TITLE)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Retry iFixit' })).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('says what is missing when nothing matched', async () => {

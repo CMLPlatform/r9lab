@@ -39,11 +39,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Product pages show a "Repair and reuse" card: iFixit repair guides found by brand and model,
-  name or type, and repair outcomes for the product's category from Open Repair Data. The new
-  `GET /v1/products/{id}/repair-resources` serves both, each with its source and licence. The
-  server does the iFixit search and caches it for 12 hours, so a visitor's browser contacts iFixit
-  only when they open a link.
+- Product pages show a "Repair and reuse" card with iFixit guides and Open Repair Data outcomes.
+  When the record names a device, the card shows only guides matching that device. The
+  `GET /v1/products/{id}/repair-resources` endpoint serves both sources with their licences.
 - The app links the accessibility statement from its sign-in and sign-up screens, and Terms,
   Privacy policy and the accessibility statement from Account, under About.
   ([#506](https://github.com/CMLPlatform/r9lab/issues/506))

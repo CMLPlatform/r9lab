@@ -5,16 +5,22 @@ from https://github.com/openrepair/data (CC BY-SA 4.0). The output holds counts 
 product category only, no repair records. It stays CC BY-SA 4.0 and is never merged into
 the R9lab dataset release, which is CC BY 4.0.
 
-Run from backend/ with the downloaded files:
+To reproduce the committed summary, use the Git LFS contents of these paths from
+openrepair/data at commit d1b2ab5a7b05c96645f5d4afec7951fc912639e1:
+
+- OpenRepairData_v0.3_aggregate_202607_eee.csv
+- quests/mobiles/mobifix.csv
+- quests/tablets/tabicat.csv
+- quests/computers/compcat_laptops.csv
+- quests/computers/compcat_desktops.csv
+
+Run from backend/ with those downloaded files:
 
     uv run python -m scripts.generate.build_open_repair_summary \
         --aggregate OpenRepairData_v0.3_aggregate_202607_eee.csv \
         --quest Mobile=mobifix.csv --quest Tablet=tabicat.csv \
         --quest Laptop=compcat_laptops.csv --quest "Desktop computer=compcat_desktops.csv" \
-        --dataset-version "ORDS v0.3, October 2026 release, to July 2026; quests: openrepair/data <commit>"
-
-The version string is the only provenance the summary carries, so it names where the quest
-files came from as well as the aggregate release.
+        --dataset-version "ORDS v0.3, October 2026 release, records to the end of July 2026"
 """
 
 import argparse

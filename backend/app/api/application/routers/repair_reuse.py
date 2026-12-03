@@ -6,6 +6,7 @@ It lives in the application layer because it reads a product and its reference-d
 import logging
 from urllib.parse import quote_plus
 
+from fastapi import Response
 from httpx import HTTPError
 
 from app.api.application.repair_reuse import (
@@ -25,6 +26,7 @@ from app.api.common.audiences import PublicAPIRouter
 from app.api.common.routers.dependencies import AsyncSessionDep, ExternalHTTPClientDep
 from app.api.data_collection.dependencies import BaseProductDep
 from app.api.reference_data.models import ProductType
+from app.core.http_headers import NO_STORE
 
 logger = logging.getLogger(__name__)
 
@@ -41,18 +43,24 @@ async def get_product_repair_resources(
     product: BaseProductDep,
     session: AsyncSessionDep,
     http_client: ExternalHTTPClientDep,
+    response: Response,
 ) -> RepairResourcesRead:
     """Return iFixit guides and Open Repair Data outcomes for products like this one.
 
     Neither is R9lab data: each block names its source and licence. iFixit is searched by
-    brand and model, then the product name, then the product type, and the first search
-    with matching guides wins. When iFixit cannot be reached, `ifixit.available` is false
+    brand and model, then the product name, then the product type. The first search with
+    matching guides wins. For a model or a name more specific than the type, guides
+    must match the device. When iFixit cannot be reached, `ifixit.available` is false
     and the search link still works.
     """
     product_type = await session.get(ProductType, product.product_type_id) if product.product_type_id else None
     type_name = product_type.name if product_type else None
     brand = product.brand
-    queries = ifixit_queries(brand=brand, model=product.model, name=product.name, product_type=type_name)
+    model = (product.model or "").strip() or None
+    name = (product.name or "").strip()
+    match_model = model or (name if name and name.casefold() != (type_name or "").casefold() else None)
+    queries = ifixit_queries(brand=brand, model=model, name=name, product_type=type_name)
+    response.headers["Cache-Control"] = NO_STORE
     # Hand the connection back before waiting on iFixit: a held one per queued page view
     # would drain the pool for every other request.
     await session.close()
@@ -65,7 +73,7 @@ async def get_product_repair_resources(
         try:
             for candidate in queries:
                 found = await search_ifixit_guides(candidate, http_client=http_client)
-                guides = relevant_guides(found, query=candidate, brand=brand)
+                guides = relevant_guides(found, query=candidate, brand=brand, model=match_model)
                 if guides:
                     query = candidate
                     break

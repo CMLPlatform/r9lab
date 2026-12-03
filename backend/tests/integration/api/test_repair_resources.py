@@ -26,6 +26,7 @@ async def test_repair_resources_read_the_type_and_survive_an_unreadable_search(
     for _ in range(2):
         response = await api_client.get(url)
         assert response.status_code == status.HTTP_200_OK
+        assert "no-store" in response.headers["Cache-Control"]
         body = response.json()
         assert body["ifixit"]["available"] is False
         assert body["ifixit"]["guides"] == []

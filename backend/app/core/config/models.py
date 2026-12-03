@@ -16,7 +16,6 @@ class CacheNamespace(StrEnum):
     REFERENCE_DATA = "reference-data"
     STATS = "stats"
     PROFILE_STATS = "profile-stats"
-    EXTERNAL_DATA = "external-data"
 
 
 class CacheSettings(BaseModel):
@@ -29,8 +28,6 @@ class CacheSettings(BaseModel):
             CacheNamespace.STATS: 12 * HOUR,
             # Short: other viewers may see a profile this far behind its owner's edits.
             CacheNamespace.PROFILE_STATS: 5 * MINUTE,
-            # iFixit's API terms allow caching a response for at most 24 hours.
-            CacheNamespace.EXTERNAL_DATA: 12 * HOUR,
         }
     )
 

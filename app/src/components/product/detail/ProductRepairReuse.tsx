@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { View } from 'react-native';
+import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { ErrorState } from '@/components/base/ErrorState';
 import { ExternalTextLink } from '@/components/base/ExternalTextLink';
@@ -17,6 +18,8 @@ type Source = IfixitBlock['source'];
 
 const count = new Intl.NumberFormat();
 const share = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 });
+const IFIXIT_BACKOFF_MS = 60_000;
+const REPAIR_RESOURCES_STALE_MS = 60 * 60 * 1000;
 
 function percent(part: number, whole: number): string {
   return share.format(whole > 0 ? part / whole : 0);
@@ -61,7 +64,15 @@ function CountList({ title, items }: { title: string; items: OpenRepairBlock['to
   );
 }
 
-function IfixitGuides({ ifixit }: { ifixit: IfixitBlock }) {
+function IfixitGuides({
+  ifixit,
+  onRetry,
+  retrying,
+}: {
+  ifixit: IfixitBlock;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
   return (
     <View className="gap-2" testID="repair-ifixit">
       <AppText variant="heading" {...heading(3)}>
@@ -92,6 +103,11 @@ function IfixitGuides({ ifixit }: { ifixit: IfixitBlock }) {
       <ExternalTextLink url={ifixit.search_url} className="text-primary">
         {`Search iFixit for “${ifixit.query}”`}
       </ExternalTextLink>
+      {!ifixit.available ? (
+        <AppButton variant="outline" className="self-start" onPress={onRetry} loading={retrying}>
+          Retry iFixit
+        </AppButton>
+      ) : null}
       <SourceLine source={ifixit.source} credit="Guides by their authors on" />
     </View>
   );
@@ -138,11 +154,15 @@ export default function ProductRepairReuse({ product }: { product: Product }) {
     queryKey: ['repairResources', id, product.version] as const,
     queryFn: () => getRepairResources(id as number),
     enabled: typeof id === 'number',
-    staleTime: 60 * 60 * 1000,
+    staleTime: ({ state }) =>
+      state.data?.ifixit?.available === false ? IFIXIT_BACKOFF_MS : REPAIR_RESOURCES_STALE_MS,
+    refetchInterval: ({ state }) =>
+      state.data?.ifixit?.available === false ? IFIXIT_BACKOFF_MS : false,
   });
-  const retry = useCallback(() => void query.refetch(), [query]);
+  const { refetch } = query;
+  const retry = useCallback(() => void refetch(), [refetch]);
 
-  if (query.isError) {
+  if (query.isError && !query.data) {
     return (
       <ErrorState
         compact
@@ -166,7 +186,7 @@ export default function ProductRepairReuse({ product }: { product: Product }) {
         Public information about products like this one, from other sources. It is not part of this
         record. R9lab looks it up for you: your browser contacts iFixit only when you open a link.
       </AppText>
-      {ifixit ? <IfixitGuides ifixit={ifixit} /> : null}
+      {ifixit ? <IfixitGuides ifixit={ifixit} onRetry={retry} retrying={query.isFetching} /> : null}
       {openRepair ? <OpenRepairOutcomes outcomes={openRepair} /> : null}
       {!ifixit && !openRepair ? (
         <AppText variant="caption">
