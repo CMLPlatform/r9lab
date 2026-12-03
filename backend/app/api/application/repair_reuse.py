@@ -12,6 +12,7 @@ written to the database or to the dataset release.
 
 import asyncio
 import json
+import re
 import time
 from functools import cache as memoize
 from pathlib import Path
@@ -174,7 +175,7 @@ async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[
         timeout=5.0,
     )
     response.raise_for_status()
-    return [
+    guides = [
         IfixitGuideRead(
             title=item["title"],
             url=item["url"],
@@ -185,6 +186,14 @@ async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[
         for item in response.json().get("results", [])
         if item.get("dataType") == IFIXIT_GUIDE_TYPE and item.get("url", "").startswith("https://www.ifixit.com/")
     ]
+    # The search also returns loose matches (a PlayStation guide for a laptop model), so a
+    # guide must share a word with the query in its title or device.
+    query_words = _words(query)
+    return [guide for guide in guides if query_words & _words(f"{guide.title} {guide.device or ''}")]
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.casefold()))
 
 
 def ifixit_queries(*, brand: str | None, model: str | None, name: str | None, product_type: str | None) -> list[str]:

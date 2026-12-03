@@ -54,6 +54,8 @@ FICTIONAL_SEARCH = {
         # A wiki page and an off-site link must not show up as guides.
         {"dataType": "wiki", "title": "Example Kettle 3000", "url": "https://www.ifixit.com/Device/Example"},
         _guide(103, "Mirror", url="https://mirror.example.org/Guide/103"),
+        # A loose match: nothing in its title or device is in the query.
+        _guide(104, "Yellow Light of Death Repair", category="Games Console 3"),
     ],
 }
 
@@ -91,7 +93,7 @@ def test_queries_skip_a_brand_without_a_model() -> None:
 
 
 async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
-    """Wiki pages and off-site URLs are dropped; empty author and difficulty become None."""
+    """Wiki pages, off-site URLs and loose matches are dropped; empty author and difficulty become None."""
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), seen) as client:
         guides = await search_ifixit_guides("Example Kettle 3000", http_client=client)
