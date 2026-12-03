@@ -33,6 +33,7 @@ export default function Products() {
 
   const { screen, search, filters, list, actions } = useProductsScreen();
   const searchRef = useRef<TextInput>(null);
+  const filtersRef = useRef<View>(null);
   useProductsListShortcuts({
     searchRef,
     onNewProduct: actions.createProduct,
@@ -52,6 +53,11 @@ export default function Products() {
     [list],
   );
   const handleRetry = useCallback(() => list.refetch(), [list]);
+  const clearFacets = filters.clearAll;
+  const handleClearFilters = useCallback(() => {
+    clearFacets();
+    filtersRef.current?.focus();
+  }, [clearFacets]);
   const creationState = !screen.currentUser
     ? 'guest'
     : screen.currentUser.isVerified
@@ -80,6 +86,7 @@ export default function Products() {
 
           <ProductsSearchToolbar
             searchRef={searchRef}
+            filtersRef={filtersRef}
             searchQuery={search.query}
             debouncedSearchQuery={search.debouncedQuery}
             isFetching={list.isFetching}
@@ -161,6 +168,7 @@ export default function Products() {
             }
             isAuthenticated={screen.isAuthenticated}
             hasError={Boolean(list.error)}
+            onClearFilters={handleClearFilters}
             onScroll={list.onScroll}
             onRefresh={handleRetry}
             onFetchNextPage={list.fetchNextPage}

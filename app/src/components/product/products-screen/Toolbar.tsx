@@ -9,6 +9,7 @@ import { useAppTheme } from '@/theme/appThemeContext';
 
 type ProductsSearchToolbarProps = {
   searchRef?: RefObject<TextInput | null>;
+  filtersRef?: RefObject<View | null>;
   searchQuery: string;
   debouncedSearchQuery: string;
   isFetching: boolean;
@@ -22,6 +23,7 @@ type ProductsSearchToolbarProps = {
 /** Search plus one disclosure that opens the sort/filter chip row. */
 export function ProductsSearchToolbar({
   searchRef,
+  filtersRef,
   searchQuery,
   debouncedSearchQuery,
   isFetching,
@@ -56,6 +58,7 @@ export function ProductsSearchToolbar({
         style={{ flex: 1 }}
       />
       <AppButton
+        ref={filtersRef}
         variant={filterVariant}
         className="px-3"
         onPress={onToggleFilters}

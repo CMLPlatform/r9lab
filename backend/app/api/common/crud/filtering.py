@@ -10,7 +10,7 @@ from fastapi_filters.ext.sqlalchemy import apply_filters as apply_fastapi_filter
 from fastapi_filters.ext.sqlalchemy import apply_sorting
 from fastapi_filters.schemas import csv_separator_config
 from pydantic import TypeAdapter
-from sqlalchemy import ColumnElement, Select
+from sqlalchemy import ColumnElement, Select, or_
 from sqlalchemy.orm.attributes import InstrumentedAttribute
 
 from app.api.common.search_utils import apply_ts_rank_ordering, build_contains_clause, build_text_search_clause
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from fastapi_filters.types import AbstractFilterOperator
 
     from app.api.common.models.base import Base
+    from app.api.common.search_utils import SearchIdentity
 
 SUB_RESOURCE_LIMIT: int = 200
 
@@ -123,6 +124,10 @@ class BaseFilterSet(FilterSet):
             *self.trigram_columns(),
         )
 
+    def search_identity(self) -> SearchIdentity | None:
+        """Return a model-specific identity match, if available."""
+        return None
+
     def should_apply_rank_ordering(self) -> bool:
         """Return whether active search should add ts_rank ordering."""
         return bool(self.search and not self.search_columns and not self.sorting)
@@ -193,11 +198,14 @@ def apply_filter[MT: Base](
     )
 
     search_clause = model_filter.build_search_clause()
+    identity = None if model_filter.search_columns else model_filter.search_identity()
     if search_clause is not None:
-        statement = statement.where(search_clause)
+        statement = statement.where(or_(search_clause, identity.matches) if identity is not None else search_clause)
 
     if model_filter.search and model_filter.should_apply_rank_ordering():
-        statement = apply_ts_rank_ordering(statement, model_filter.search_vector_column(), model_filter.search)
+        statement = apply_ts_rank_ordering(
+            statement, model_filter.search_vector_column(), model_filter.search, identity=identity
+        )
 
     if model_filter.sorting:
         relationship_columns = _relationship_columns(model_filter)

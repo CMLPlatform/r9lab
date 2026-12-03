@@ -2,10 +2,15 @@
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import literal_column, select
+from sqlalchemy import literal_column, select, true
 from sqlalchemy.dialects import postgresql
 
-from app.api.common.search_utils import apply_ts_rank_ordering, build_contains_clause, build_text_search_clause
+from app.api.common.search_utils import (
+    SearchIdentity,
+    apply_ts_rank_ordering,
+    build_contains_clause,
+    build_text_search_clause,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.sql.compiler import Compiled
@@ -120,9 +125,22 @@ def test_adds_rank_column_and_orders_by_it() -> None:
     SELECT DISTINCT must appear in the select list.
     """
     base = select(_NAME_COL)
-    sql = _sql(apply_ts_rank_ordering(base, _SEARCH_VECTOR, "hello world"))
-    assert "ts_rank" in sql.lower()
-    assert "websearch_to_tsquery" in sql
-    assert "ts_rank_score" in sql
-    assert "ORDER BY" in sql.upper()
-    assert "DESC" in sql.upper()
+    statement = apply_ts_rank_ordering(base, _SEARCH_VECTOR, "hello world")
+    compiled = _compiled(statement)
+    sql = str(compiled)
+    assert "ts_rank(material.search_vector, websearch_to_tsquery(" in sql
+    assert list(compiled.params.values()) == ["public.relab", "hello world"]
+    assert statement.selected_columns.keys()[-1] == "ts_rank_score"
+    assert sql.endswith("ORDER BY ts_rank_score DESC")
+
+
+def test_adds_identity_rank_before_text_rank_for_distinct_search() -> None:
+    """Both rank expressions must be selected and ordered for PostgreSQL DISTINCT."""
+    statement = apply_ts_rank_ordering(
+        select(_NAME_COL).distinct(),
+        _SEARCH_VECTOR,
+        "vx-430",
+        identity=SearchIdentity(matches=true(), priority=literal_column("2")),
+    )
+    assert statement.selected_columns.keys()[-2:] == ["exact_search_match", "ts_rank_score"]
+    assert _sql(statement).endswith("ORDER BY exact_search_match DESC, ts_rank_score DESC")
