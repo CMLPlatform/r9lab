@@ -46,6 +46,7 @@ type ProductPayload = {
   height_cm: number | null;
   width_cm: number | null;
   depth_cm: number | null;
+  weight_confirmed: boolean;
   circularity_properties: Product['circularityProperties'] | null;
 };
 
@@ -80,6 +81,7 @@ function toProductPayload(product: Product): ProductPayload {
     height_cm: toNullableNumber(product.physicalProperties.height),
     width_cm: toNullableNumber(product.physicalProperties.width),
     depth_cm: toNullableNumber(product.physicalProperties.depth),
+    weight_confirmed: product.weightConfirmed ?? false,
     circularity_properties: hasCircularity ? circularityOut : null,
   };
 }

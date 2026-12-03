@@ -27,6 +27,12 @@ describe('totalMaterialMassG', () => {
     expect(totalMaterialMassG([row(200, 'g'), row(3, 'm', 2)])).toBeUndefined();
     expect(totalMaterialMassG([])).toBeUndefined();
   });
+
+  it('treats the 42-of-material-1 stand-in row as no mass, in g or kg', () => {
+    expect(totalMaterialMassG([row(42, 'g', 1)])).toBeUndefined();
+    expect(totalMaterialMassG([row(200, 'g', 2), row(42, 'kg', 1)])).toBeUndefined();
+    expect(totalMaterialMassG([row(42, 'g', 2)])).toBe(42);
+  });
 });
 
 describe('bomWarnings', () => {

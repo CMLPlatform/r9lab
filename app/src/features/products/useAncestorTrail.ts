@@ -49,6 +49,17 @@ async function walkAncestors(
   return trail;
 }
 
+/** The direct parent's record, with its first-level components, for the weight checks. */
+export function useParentRecord(parentID: number | undefined): Product | undefined {
+  const { ancestors } = useAncestorTrail(parentID);
+  const parent = ancestors.at(-1);
+  const isComponent = parent?.role === 'component';
+  const base = useQuery(baseProductQueryOptions(parent && !isComponent ? parent.id : undefined));
+  const component = useQuery(componentQueryOptions(isComponent ? parent.id : undefined));
+  if (!parent) return undefined;
+  return isComponent ? component.data : base.data;
+}
+
 export function useAncestorTrail(parentID: number | undefined) {
   const enabled = typeof parentID === 'number';
   const queryClient = useQueryClient();

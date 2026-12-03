@@ -93,6 +93,7 @@ export const productSchema = z.object({
   videos: z.array(videoSchema),
   ownedBy: z.string(),
   amountInParent: z.number().optional(),
+  weightConfirmed: z.boolean().optional(),
 });
 
 export type ProductFormValues = z.infer<typeof productSchema>;

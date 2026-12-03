@@ -6,6 +6,7 @@ import {
   type FieldErrors,
   type FieldPath,
   type FieldPathValue,
+  type Resolver,
   useForm,
   useWatch,
 } from 'react-hook-form';
@@ -20,12 +21,14 @@ import { type ProductFormValues, productSchema } from '@/services/api/validation
 import type { Product } from '@/types/Product';
 import { getErrorMessage } from '@/utils/errors';
 import type { AmountDraftFlush } from './amountDraftFlush';
+import { blockingMassFinding, inlineMassFindings } from './massCheck';
 import {
   type ProductRole,
   QUEUED_OFFLINE_LABEL,
   useDeleteProductMutation,
   useSaveProductMutation,
 } from './queries';
+import { useParentRecord } from './useAncestorTrail';
 
 /** Recursively extract the first error message from possibly nested FieldErrors. */
 function getFirstFormError(errors: FieldErrors): string | undefined {
@@ -55,6 +58,51 @@ const FIELD_SECTION: Record<string, SectionKey> = {
   images: 'media',
 };
 
+type MassContext = { parent?: Product; saved?: Product };
+
+/**
+ * The schema's resolver plus the mass checks: an error finding on a weight or amount the
+ * person changed and has not confirmed becomes a field error, so neither the blur-save nor
+ * Save sends it (offline, nor queues it). See blockingMassFinding.
+ */
+const schemaResolver = zodResolver(productSchema) as Resolver<ProductFormValues, MassContext>;
+export const massCheckedResolver: Resolver<ProductFormValues, MassContext> = async (
+  values,
+  context,
+  options,
+) => {
+  const result = await schemaResolver(values, context, options);
+  const product = values as Product;
+  const block = blockingMassFinding(
+    product,
+    inlineMassFindings(product, context?.parent),
+    context?.saved,
+  );
+  if (!block) return result;
+  const error = { type: 'mass', message: block.message };
+  const errors: FieldErrors<ProductFormValues> = { ...result.errors };
+  if (block.field === 'amountInParent') errors.amountInParent = error;
+  else errors.physicalProperties = { ...errors.physicalProperties, weight: error };
+  return { values: {}, errors };
+};
+
+/** The product form, validated by the schema and the mass checks against the parent record. */
+function useMassCheckedForm(serverProduct: Product | undefined, editMode: boolean) {
+  // Edit mode opens a saved record, so its parent is known before the form is.
+  const parent = useParentRecord(
+    editMode && serverProduct?.role === 'component' ? serverProduct.parentID : undefined,
+  );
+  const form = useForm<ProductFormValues, MassContext>({
+    resolver: massCheckedResolver,
+    context: { parent, saved: serverProduct },
+    // Loading sentinel until hydration resets to server data; otherwise
+    // `product` is a malformed `{}`.
+    defaultValues: newProduct(),
+    mode: 'onChange',
+  });
+  return { form, parent };
+}
+
 function buildValidationResult(
   formState: ReturnType<typeof useForm<ProductFormValues>>['formState'],
 ) {
@@ -79,6 +127,7 @@ const BLUR_SAVE_FIELDS = new Set<FieldPath<ProductFormValues>>([
   'amountInParent',
   'physicalProperties',
   'circularityProperties',
+  'weightConfirmed',
 ]);
 
 function useProductFieldHandlers({
@@ -137,6 +186,11 @@ function useProductFieldHandlers({
     }
   };
 
+  // A confirmation vouches for one weight and amount; the API clears it the same way.
+  const withdrawWeightConfirmation = () => {
+    if (getValues('weightConfirmed')) setValue('weightConfirmed', false, { shouldDirty: true });
+  };
+
   const updateField = <K extends FieldPath<ProductFormValues>>(field: K) => {
     return (value: FieldPathValue<ProductFormValues, K>) => void commit(field, value);
   };
@@ -149,15 +203,23 @@ function useProductFieldHandlers({
   return {
     onProductNameChange: (newName: string) => void commit('name', newName.trim()),
     onChangeDescription: updateField('description'),
-    onChangePhysicalProperties: (patch: Partial<ProductFormValues['physicalProperties']>) =>
-      void commit('physicalProperties', { ...getValues('physicalProperties'), ...patch }),
+    onChangePhysicalProperties: (patch: Partial<ProductFormValues['physicalProperties']>) => {
+      if ('weight' in patch && patch.weight !== getValues('physicalProperties').weight) {
+        withdrawWeightConfirmation();
+      }
+      void commit('physicalProperties', { ...getValues('physicalProperties'), ...patch });
+    },
     onChangeCircularityProperties: (patch: Partial<ProductFormValues['circularityProperties']>) =>
       void commit('circularityProperties', { ...getValues('circularityProperties'), ...patch }),
     onBrandChange: updateField('brand'),
     onModelChange: updateField('model'),
     onTypeChange: updateField('productTypeID'),
     onImagesChange: updateField('images'),
-    onAmountInParentChange: updateField('amountInParent'),
+    onAmountInParentChange: (amount: FieldPathValue<ProductFormValues, 'amountInParent'>) => {
+      if (amount !== getValues('amountInParent')) withdrawWeightConfirmation();
+      void commit('amountInParent', amount);
+    },
+    onConfirmWeight: updateField('weightConfirmed'),
     onVideoChange: updateField('videos'),
   };
 }
@@ -359,13 +421,7 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
   const activeQuery = isBaseRole ? baseQuery : componentQuery;
   const { data: serverProduct, isLoading, isError, error, refetch } = activeQuery;
 
-  const form = useForm<ProductFormValues>({
-    resolver: zodResolver(productSchema),
-    // Loading sentinel until hydration resets to server data; otherwise
-    // `product` is a malformed `{}`.
-    defaultValues: newProduct(),
-    mode: 'onChange',
-  });
+  const { form, parent } = useMassCheckedForm(serverProduct, options.initialEditMode === true);
   const { reset, setValue, formState, trigger } = form;
   const { isDirty } = formState;
 
@@ -376,6 +432,8 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
 
   // Per-screen constant (?edit=1); nothing flips it at runtime.
   const editMode = options.initialEditMode === true;
+
+  const massFindings = editMode ? inlineMassFindings(product, parent) : [];
 
   useProductFormHydration({ editMode, reset, serverProduct });
 
@@ -436,6 +494,7 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
     serverProduct,
     isProductComponent,
     validationResult,
+    massFindings,
     isLoading,
     isError,
     error,

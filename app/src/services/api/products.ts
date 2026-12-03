@@ -12,6 +12,7 @@ import type {
   ApiComponentDetail,
   ApiComponentTreeItem,
   ApiImageRead,
+  ApiMassCheck,
   ApiMaterialLink,
   ApiPaginatedProducts,
   ApiPaginatedRevisions,
@@ -109,6 +110,7 @@ function commonProductFields(data: ProductMapperPayload, meId?: string) {
       remanufacturability: data.circularity_properties?.remanufacturability ?? null,
     },
     ownerUsername: data.owner_username ?? undefined,
+    weightConfirmed: data.weight_confirmed ?? false,
     componentIDs: (components ?? [])
       .map(({ id }) => Number(id))
       .filter((id) => Number.isFinite(id)),
@@ -227,6 +229,15 @@ export async function getComponentTree(id: number): Promise<Product[] | null> {
   const data = (await response.json()) as ApiComponentTreeItem[];
   // NOTE: no viewer lookup, so `ownedBy` is never 'me'; callers read the measurements only.
   return data.map((component) => toComponent(component));
+}
+
+/** Recorded weight, parts sum and every mass-check finding for a base product's whole tree. */
+export async function getMassCheck(id: number): Promise<ApiMassCheck> {
+  const response = await apiFetch(new URL(`${baseUrl}/products/${id}/mass-check`), {
+    method: 'GET',
+  });
+  if (!response.ok) await throwFromResponse(response, "Couldn't check the masses. Try again.");
+  return (await response.json()) as ApiMassCheck;
 }
 
 // The history list shows one page; older edits are rare enough not to page through.
