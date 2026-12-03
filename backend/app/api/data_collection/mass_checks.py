@@ -295,8 +295,8 @@ class _Checker:
                     MassRule.FILLER_BOM_ROW,
                     MassSeverity.INFO,
                     node,
-                    f"Bill of materials row of 42 {_unit(row)} aluminium: a filler from early "
-                    "development, not a measurement. Ignore it.",
+                    f"Bill of materials row of 42 {_unit(row)} of material 1: a stand-in, not a "
+                    "measurement. It is not counted as mass.",
                     recorded_g=FILLER_QUANTITY * GRAMS_PER_UNIT.get(_unit(row), 1),
                 )
 
