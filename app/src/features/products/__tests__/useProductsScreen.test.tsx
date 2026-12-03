@@ -138,6 +138,7 @@ describe('useProductsScreen', () => {
       'CPV: 302130': 'Laptop computer',
       Drill: 'Drill',
     });
+    expect(result.current.filters.summary).toBe('Tablet computer');
   });
 
   it('syncs debounced search text back to the URL', async () => {

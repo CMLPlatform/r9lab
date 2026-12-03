@@ -70,6 +70,9 @@ describe('ExportMenu', () => {
     await renderWithProviders(<ExportMenu label="Export" productId={7} />, { withDialog: true });
 
     await user.press(screen.getByText('Export'));
+    expect(
+      screen.queryByText('Includes matching products and their components, not just this page.'),
+    ).toBeNull();
     await user.press(screen.getByText('CSV (spreadsheet)'));
 
     await waitFor(() => expect(shareMock).toHaveBeenCalledTimes(1));

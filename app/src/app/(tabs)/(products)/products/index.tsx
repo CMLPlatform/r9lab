@@ -1,6 +1,7 @@
 import Head from 'expo-router/head';
 import { useCallback, useRef } from 'react';
 import { type LayoutChangeEvent, type TextInput, useWindowDimensions, View } from 'react-native';
+import { AppText } from '@/components/base/AppText';
 import { PageContainer } from '@/components/base/PageContainer';
 import { ScreenTitle } from '@/components/base/ScreenTitle';
 import { ExportMenu } from '@/components/product/ExportMenu';
@@ -85,8 +86,10 @@ export default function Products() {
             isFetching={list.isFetching}
             filtersExpanded={filters.expanded}
             activeFilterCount={filters.activeCount}
+            filterSummary={filters.summary}
             onSearchChange={search.setQuery}
             onClearSearch={search.clearQuery}
+            onClearFilters={filters.clearFilters}
             onToggleFilters={filters.toggleExpanded}
           />
 
@@ -133,8 +136,11 @@ export default function Products() {
           ) : null}
 
           {filters.expanded && list.total > 0 ? (
-            <View className="flex-row">
+            <View className="flex-row items-center gap-3">
               <ExportMenu label="Export results" query={list.exportQuery} />
+              <AppText variant="caption" className="flex-1 text-muted-foreground">
+                Includes matching products and their components, not just this page.
+              </AppText>
             </View>
           ) : null}
 

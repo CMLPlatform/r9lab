@@ -100,12 +100,19 @@ export function useProductsScreen() {
   const { data: selectedTypeOptions } = useQuery(productTypeLabelsQueryOptions(activeProductTypes));
   const typeResults = useMemo(() => (typeOptions ?? []).map((type) => type.name), [typeOptions]);
   const typeLabels = useMemo(
-    () => ({
-      ...productTypeLabelMap(selectedTypeOptions ?? []),
-      ...productTypeLabelMap(typeOptions ?? []),
-    }),
+    () => productTypeLabelMap([...(selectedTypeOptions ?? []), ...(typeOptions ?? [])]),
     [typeOptions, selectedTypeOptions],
   );
+  const filterSummary = [
+    ...activeProductTypes.map((name) => typeLabels[name] ?? name),
+    ...activeBrands,
+    createdAfter && `Last ${activeDatePreset}d`,
+    isAuthenticated && filterMode === 'mine' && 'Mine',
+    hasComponents && 'Has components',
+    complete && 'Complete records',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const {
     products,
     total,
@@ -153,7 +160,16 @@ export function useProductsScreen() {
     currentUser,
     refetchUser,
   });
-  const actions = useProductsActions({ filterMode, hasComponents, complete, router, updateParams });
+  const actions = useProductsActions({
+    filterMode,
+    hasComponents,
+    complete,
+    // Mine and All have different defaults. Clearing Mine keeps its current order.
+    sortOnFilterClear:
+      isAuthenticated && filterMode === 'mine' && !params.sort ? sortBy.join(',') : undefined,
+    router,
+    updateParams,
+  });
 
   return {
     screen: {
@@ -186,6 +202,8 @@ export function useProductsScreen() {
     filters: {
       expanded: filterUi.expanded,
       activeCount: activeFilterCount,
+      summary: filterSummary,
+      clearFilters: actions.clearFilters,
       toggleExpanded: filterUi.toggleExpanded,
       brandResults,
       brandsLoading,

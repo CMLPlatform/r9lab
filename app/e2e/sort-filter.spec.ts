@@ -248,6 +248,40 @@ test.describe('Search URL sync', () => {
   });
 });
 
+test('a collapsed filter stays visible and clears without changing search or sort', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const brand = 'Illustrative Tool Company with a Deliberately Long Brand Name';
+  await page.goto(
+    `/products?q=ProBook&sort=%2Bname&days=30&brands=${encodeURIComponent(brand)}&components=1&complete=1`,
+  );
+  await openProductFilters(page);
+  const toggle = page.getByRole('button', { name: /^Filters/u });
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const summary = page.getByText(
+    `Filtered by ${brand} · Last 30d · Has components · Complete records`,
+  );
+  await expect(summary).toBeVisible();
+  await expect
+    .poll(() => summary.evaluate((text) => text.scrollHeight <= text.clientHeight))
+    .toBe(true);
+
+  const clear = page.getByRole('button', { name: 'Clear filters', exact: true });
+  await clear.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).not.toHaveURL(ANY_DAYS_URL_PATTERN);
+  await expect(page).not.toHaveURL(BRANDS_URL_PATTERN);
+  await expect(page).toHaveURL(SORT_NAME_URL_PATTERN);
+  await expect(page).toHaveURL(/q=ProBook/);
+  await expect(page.getByPlaceholder('Search products')).toHaveValue('ProBook');
+  await expect(clear).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+});
+
 // ─── My Products tab (requires auth) ──────────────────────────────────────────
 
 test.describe('My Products filter', () => {

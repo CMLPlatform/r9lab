@@ -329,6 +329,82 @@ describe('Products screen', () => {
     expect(screen.getByText('Last 7d')).toBeOnTheScreen();
   });
 
+  it('summarizes collapsed filters and clears them with one URL update', async () => {
+    server.use(
+      http.get(`${API_URL}/product-types`, () =>
+        HttpResponse.json({
+          items: [{ id: 1, name: 'CPV: 302132', description: 'Tablet computer' }],
+        }),
+      ),
+    );
+    mockUseAuth.mockReturnValue({ user: mockUser() });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      q: 'cordless',
+      sort: '-created_at',
+      types: 'CPV: 302132',
+      brands: 'Atlas',
+      days: '7',
+      filterMode: 'mine',
+      components: '1',
+      complete: '1',
+    });
+    await renderProducts();
+    expect(await screen.findByLabelText('Clear Tablet computer filter')).toBeOnTheScreen();
+    expect(screen.queryByText('Clear filters')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Filters, 7 active'));
+    expect(
+      screen.getByText(
+        'Filtered by Tablet computer · Atlas · Last 7d · Mine · Has components · Complete records',
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Clear Tablet computer filter')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(mockSetParams.mock.calls).toStrictEqual([
+      [
+        {
+          types: undefined,
+          brands: undefined,
+          days: undefined,
+          filterMode: undefined,
+          components: undefined,
+          complete: undefined,
+        },
+      ],
+    ]);
+  });
+
+  it.each([{ sort: '-created_at' }, { filterMode: 'mine' }])(
+    'omits clear filters when a guest has no applied filter with %o',
+    async (params) => {
+      (useLocalSearchParams as jest.Mock).mockReturnValue(params);
+      await renderProducts();
+      await fireEvent.press(screen.getByLabelText('Filters, 1 active'));
+      expect(screen.queryByText('Clear filters')).toBeNull();
+    },
+  );
+
+  it('keeps the newest-first order when clearing Mine without a chosen sort', async () => {
+    mockUseAuth.mockReturnValue({ user: mockUser() });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ filterMode: 'mine' });
+    await renderProducts();
+    await fireEvent.press(screen.getByLabelText('Filters, 1 active'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(mockSetParams).toHaveBeenCalledTimes(1);
+    expect(mockSetParams).toHaveBeenCalledWith(
+      expect.objectContaining({ filterMode: undefined, sort: '-created_at' }),
+    );
+  });
+
+  it('uses the URL label if a product type is not resolved', async () => {
+    server.use(http.get(`${API_URL}/product-types`, () => HttpResponse.json({ items: [] })));
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ types: 'constructor' });
+    await renderProducts();
+    expect(screen.getByText('constructor')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('Filters, 1 active'));
+    expect(screen.getByText('Filtered by constructor')).toBeOnTheScreen();
+  });
+
   it('describes the page for search results', async () => {
     await renderProducts();
     expect(headDescription()).toContain('Browse products');
@@ -646,6 +722,49 @@ describe('Infinite scroll', () => {
 describe('Export results', () => {
   afterEach(() => {
     restorePlatform();
+  });
+
+  it.each([
+    ['CSV (spreadsheet)', 'csv'],
+    ['JSON', 'json'],
+  ])('exports the applied URL filters as %s and shows a refusal', async (choice, format) => {
+    let exportParams: URLSearchParams | undefined;
+    const detail = 'More than 100 products match. Narrow the filters to export them.';
+    server.use(
+      threePageProductsHandler(),
+      http.get(`${API_URL}/products/export`, ({ request }) => {
+        exportParams = new URL(request.url).searchParams;
+        return HttpResponse.json({ detail }, { status: 400 });
+      }),
+    );
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      q: 'cordless',
+      brands: 'Atlas',
+      components: '1',
+      sort: '+name',
+    });
+    await renderProducts();
+    expect(
+      await screen.findByText(
+        'Includes matching products and their components, not just this page.',
+      ),
+    ).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByLabelText('Search products'), 'pending edit');
+    await fireEvent.press(screen.getByRole('button', { name: 'Export results' }));
+    await fireEvent.press(screen.getByText(choice));
+
+    await waitFor(() =>
+      expect(mockDialogApi.alert).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Export failed', message: detail }),
+      ),
+    );
+    expect(Object.fromEntries(exportParams ?? [])).toEqual({
+      format,
+      search: 'cordless',
+      'brand[in]': 'Atlas',
+      has_components: 'true',
+      order_by: '+name',
+    });
   });
 
   it.each([

@@ -45,16 +45,31 @@ export function useProductsActions({
   filterMode,
   hasComponents,
   complete,
+  sortOnFilterClear,
   router,
   updateParams,
 }: {
   filterMode: ProductFilter;
   hasComponents: boolean;
   complete: boolean;
+  sortOnFilterClear?: string;
   router: ReturnType<typeof useRouter>;
   updateParams: (newParams: RouterSetParams) => void;
 }) {
   const clearQuery = useCallback(() => updateParams({ q: undefined }), [updateParams]);
+  const clearFilters = useCallback(
+    () =>
+      updateParams({
+        types: undefined,
+        brands: undefined,
+        days: undefined,
+        filterMode: undefined,
+        components: undefined,
+        complete: undefined,
+        ...(sortOnFilterClear ? { sort: sortOnFilterClear } : {}),
+      }),
+    [sortOnFilterClear, updateParams],
+  );
   const applySort = useCallback(
     (sort: readonly string[]) => updateParams({ sort: sort.length ? sort.join(',') : undefined }),
     [updateParams],
@@ -101,6 +116,7 @@ export function useProductsActions({
 
   return {
     clearQuery,
+    clearFilters,
     applySort,
     toggleMine,
     clearMine,
