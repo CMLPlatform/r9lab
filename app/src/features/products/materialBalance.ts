@@ -9,11 +9,17 @@ export const MASS_BALANCE_TOLERANCE = 0.1;
 
 const GRAMS_PER_UNIT: Partial<Record<ProductMaterial['unit'], number>> = { g: 1, kg: 1000 };
 
-/** Total material mass in grams, or undefined when any row is not a mass (m, cm) or there are no rows. */
+/** 42 of material 1, in g or kg, is a stand-in row, not a measurement (FILLER_MATERIAL_ID in the backend's mass_checks.py). */
+export const isFillerMaterialRow = (row: ProductMaterial) =>
+  row.materialID === 1 && row.quantity === 42;
+
+/** Total material mass in grams, or undefined when any row is not a mass (m, cm) or a stand-in, or there are no rows. */
 export function totalMaterialMassG(materials: ProductMaterial[]): number | undefined {
   if (materials.length === 0) return undefined;
   let total = 0;
-  for (const { quantity, unit } of materials) {
+  for (const row of materials) {
+    const { quantity, unit } = row;
+    if (isFillerMaterialRow(row)) return undefined;
     const factor = GRAMS_PER_UNIT[unit];
     if (factor === undefined) return undefined;
     total += quantity * factor;

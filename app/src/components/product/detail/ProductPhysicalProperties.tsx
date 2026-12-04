@@ -5,9 +5,11 @@ import { DocsLink } from '@/components/base/DocsLink';
 import { Separator } from '@/components/base/ui/separator';
 import LocalizedFloatInput from '@/components/product/LocalizedFloatInput';
 import { DATA_COLLECTION_DOCS_PATH } from '@/config';
+import type { InlineMassFinding } from '@/features/products/massCheck';
 import { productSchema } from '@/services/api/validation/productSchema';
 import type { PhysicalProperties, Product } from '@/types/Product';
 import { heading } from '@/utils/a11y';
+import { MassCheckNotice } from './MassCheckNotice';
 
 // NOTE: lazy so the SVG cube loads with the measurements, not on every route's first load.
 const Cube = lazy(() => import('@/components/product/SVGCube'));
@@ -17,6 +19,9 @@ interface Props {
   editMode: boolean;
   /** Takes one changed dimension; the form owner merges it into the live value. */
   onChangePhysicalProperties?: (patch: Partial<PhysicalProperties>) => void;
+  /** Mass checks on the weight (and amount) being edited, shown under the weight. */
+  massFindings?: InlineMassFinding[];
+  onConfirmWeight?: (confirmed: boolean) => void;
 }
 
 const unitMap = {
@@ -56,6 +61,8 @@ export default function ProductPhysicalProperties({
   product,
   editMode,
   onChangePhysicalProperties,
+  massFindings = [],
+  onConfirmWeight,
 }: Props) {
   const onChangeProperty = useCallback(
     (key: keyof PhysicalProperties, value: number | undefined) => {
@@ -94,13 +101,21 @@ export default function ProductPhysicalProperties({
         </AppText>
       ) : null}
       {PROPERTY_KEYS.map((prop) => (
-        <PhysicalPropertyRow
-          key={prop}
-          propKey={prop}
-          product={product}
-          editMode={editMode}
-          onChangeProperty={onChangeProperty}
-        />
+        <View key={prop}>
+          <PhysicalPropertyRow
+            propKey={prop}
+            product={product}
+            editMode={editMode}
+            onChangeProperty={onChangeProperty}
+          />
+          {prop === 'weight' && editMode ? (
+            <MassCheckNotice
+              findings={massFindings}
+              confirmed={product.weightConfirmed === true}
+              onConfirm={onConfirmWeight}
+            />
+          ) : null}
+        </View>
       ))}
       {/* Which dimension is which, and what to do with an item that has no
           meaningful box, is answered in the guide, not guessable from four

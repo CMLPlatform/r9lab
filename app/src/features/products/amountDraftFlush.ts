@@ -5,7 +5,7 @@ import { createContext, type RefObject } from 'react';
  * In RN, Save can fire before the input blurs, so saveAndExit calls this
  * synchronously to flush any pending draft.
  *
- * Returns the just-committed amount, or undefined if there was no pending draft.
+ * Returns the changed amount without calling the blur-save handler, or undefined.
  */
 export type AmountDraftFlush = () => number | undefined;
 

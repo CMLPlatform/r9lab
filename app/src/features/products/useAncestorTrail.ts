@@ -13,11 +13,16 @@ const MAX_DEPTH = 12;
 
 /** Fetch a node of unknown role: component endpoint first, base product on 404. Reads through the query cache. */
 async function fetchNodeByEitherRole(queryClient: QueryClient, id: number): Promise<Product> {
+  const component = componentQueryOptions(id);
+  const base = baseProductQueryOptions(id);
+  const cached =
+    queryClient.getQueryData(component.queryKey) ?? queryClient.getQueryData(base.queryKey);
+  if (cached) return cached;
   try {
-    return await queryClient.ensureQueryData(componentQueryOptions(id));
+    return await queryClient.ensureQueryData(component);
   } catch (err) {
     if (isProductNotFoundError(err)) {
-      return queryClient.ensureQueryData(baseProductQueryOptions(id));
+      return queryClient.ensureQueryData(base);
     }
     throw err;
   }
@@ -47,6 +52,27 @@ async function walkAncestors(
   }
 
   return trail;
+}
+
+/** The direct parent's record, with its first-level components, for the weight checks. */
+export function useParentRecord(parentID: number | undefined): Product | undefined {
+  const queryClient = useQueryClient();
+  const baseOptions = baseProductQueryOptions(parentID);
+  const componentOptions = componentQueryOptions(parentID);
+  const cached =
+    queryClient.getQueryData(componentOptions.queryKey) ??
+    queryClient.getQueryData(baseOptions.queryKey);
+  const role = useQuery({
+    queryKey: ['parentRecordRole', parentID ?? null] as const,
+    queryFn: async () => (await fetchNodeByEitherRole(queryClient, parentID as number)).role,
+    enabled: typeof parentID === 'number' && cached === undefined,
+    staleTime: Infinity,
+  });
+  const parentRole = cached?.role ?? role.data;
+  const base = useQuery({ ...baseOptions, enabled: parentRole === 'product' });
+  const component = useQuery({ ...componentOptions, enabled: parentRole === 'component' });
+  if (!parentRole) return undefined;
+  return parentRole === 'component' ? component.data : base.data;
 }
 
 export function useAncestorTrail(parentID: number | undefined) {

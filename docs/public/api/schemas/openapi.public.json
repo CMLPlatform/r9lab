@@ -1681,6 +1681,12 @@
             ],
             "title": "Volume Cm3"
           },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right. An update that changes the weight or the amount clears it unless it sends it again.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
+          },
           "weight_g": {
             "anyOf": [
               {
@@ -1944,6 +1950,12 @@
             ],
             "title": "Volume Cm3"
           },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
+          },
           "weight_g": {
             "anyOf": [
               {
@@ -2164,6 +2176,12 @@
               }
             ],
             "title": "Volume Cm3"
+          },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
           },
           "weight_g": {
             "anyOf": [
@@ -2393,6 +2411,12 @@
               }
             ],
             "title": "Volume Cm3"
+          },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
           },
           "weight_g": {
             "anyOf": [
@@ -2656,6 +2680,12 @@
               }
             ],
             "title": "Volume Cm3"
+          },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
           },
           "weight_g": {
             "anyOf": [
@@ -3305,6 +3335,202 @@
         ],
         "title": "LocalAccessInfo",
         "type": "object"
+      },
+      "MassCheckRead": {
+        "description": "Recorded mass, parts sum and the findings for one product tree.",
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/MassFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "gap_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recorded weight minus parts; negative when the parts weigh more.",
+            "title": "Gap G"
+          },
+          "parts_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First-level components, weight times amount; null without components.",
+            "title": "Parts G"
+          },
+          "parts_missing": {
+            "description": "First-level components with no weight anywhere in their subtree.",
+            "title": "Parts Missing",
+            "type": "integer"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "recorded_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The product's own recorded weight.",
+            "title": "Recorded G"
+          }
+        },
+        "required": [
+          "product_id",
+          "recorded_g",
+          "parts_g",
+          "parts_missing",
+          "gap_g",
+          "findings"
+        ],
+        "title": "MassCheckRead",
+        "type": "object"
+      },
+      "MassFinding": {
+        "description": "One check that failed on one product or component.",
+        "properties": {
+          "category": {
+            "description": "'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for rows to ignore.",
+            "title": "Category",
+            "type": "string"
+          },
+          "confirmed": {
+            "default": false,
+            "description": "The contributor marked this weight as checked and right.",
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The product or component the finding is about.",
+            "title": "Node Id"
+          },
+          "node_name": {
+            "title": "Node Name",
+            "type": "string"
+          },
+          "recorded_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded value the check read, in grams.",
+            "title": "Recorded G"
+          },
+          "reference_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it was compared with, in grams.",
+            "title": "Reference G"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/MassRule"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/MassSeverity"
+          },
+          "suggested_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A weight that would make the parent add up, when a decimal slip would explain it.",
+            "title": "Suggested G"
+          }
+        },
+        "required": [
+          "rule",
+          "severity",
+          "category",
+          "node_id",
+          "node_name",
+          "message"
+        ],
+        "title": "MassFinding",
+        "type": "object"
+      },
+      "MassRule": {
+        "description": "Which check produced a finding.",
+        "enum": [
+          "weight_not_positive",
+          "weight_zero",
+          "weight_too_small",
+          "weight_too_large",
+          "component_heavier_than_parent",
+          "amount_exceeds_parent",
+          "parts_exceed_parent",
+          "parts_below_parent",
+          "leaf_sum_mismatch",
+          "unit_slip_siblings",
+          "density_too_high",
+          "density_too_low",
+          "filler_bom_row",
+          "leaf_without_weight",
+          "leaf_without_material",
+          "placeholder_name",
+          "duplicate_sibling_names"
+        ],
+        "title": "MassRule",
+        "type": "string"
+      },
+      "MassSeverity": {
+        "description": "How the app treats a finding: an error blocks a save until confirmed, a warning asks, info shows.",
+        "enum": [
+          "error",
+          "warning",
+          "info"
+        ],
+        "title": "MassSeverity",
+        "type": "string"
       },
       "MaterialProductLinkCreateWithinProduct": {
         "additionalProperties": false,
@@ -4656,6 +4882,12 @@
             ],
             "title": "Volume Cm3"
           },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right. An update that changes the weight or the amount clears it unless it sends it again.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
+          },
           "weight_g": {
             "anyOf": [
               {
@@ -4916,6 +5148,12 @@
             ],
             "title": "Volume Cm3"
           },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
+          },
           "weight_g": {
             "anyOf": [
               {
@@ -5143,6 +5381,12 @@
               }
             ],
             "title": "Volume Cm3"
+          },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
           },
           "weight_g": {
             "anyOf": [
@@ -5402,6 +5646,12 @@
               }
             ],
             "title": "Volume Cm3"
+          },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
           },
           "weight_g": {
             "anyOf": [
@@ -5770,6 +6020,12 @@
               }
             ],
             "title": "Product Type Id"
+          },
+          "weight_confirmed": {
+            "default": false,
+            "description": "The contributor checked this weight against the mass checks and says it is right. An update that changes the weight or the amount clears it unless it sends it again.",
+            "title": "Weight Confirmed",
+            "type": "boolean"
           },
           "weight_g": {
             "anyOf": [
@@ -19102,6 +19358,57 @@
           }
         },
         "summary": "Get a specific base-product image",
+        "tags": [
+          "products"
+        ],
+        "x-audience": [
+          "public",
+          "app"
+        ]
+      }
+    },
+    "/v1/products/{product_id}/mass-check": {
+      "get": {
+        "description": "Run the mass sense checks over a base product and every component below it.\n\nReturns the recorded weight, the first-level parts sum and the gap between them, and one\nfinding per failed check: a part heavier than its parent, parts that add up to more or much\nless than their parent, a likely decimal or unit slip, an impossible density, and known\nfiller rows in bills of materials. Nothing here blocks a save; the app asks for a\nconfirmation on errors.",
+        "operationId": "get_product_mass_check_v1_products__product_id__mass_check_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "title": "Product Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MassCheckRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The export is too large (components nested more than 10 levels deep, or more than 5,000 components)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check a base product's recorded masses",
         "tags": [
           "products"
         ],

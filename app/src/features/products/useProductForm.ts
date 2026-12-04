@@ -6,6 +6,7 @@ import {
   type FieldErrors,
   type FieldPath,
   type FieldPathValue,
+  type Resolver,
   useForm,
   useWatch,
 } from 'react-hook-form';
@@ -20,12 +21,14 @@ import { type ProductFormValues, productSchema } from '@/services/api/validation
 import type { Product } from '@/types/Product';
 import { getErrorMessage } from '@/utils/errors';
 import type { AmountDraftFlush } from './amountDraftFlush';
+import { blockingMassFinding, inlineMassFindings } from './massCheck';
 import {
   type ProductRole,
   QUEUED_OFFLINE_LABEL,
   useDeleteProductMutation,
   useSaveProductMutation,
 } from './queries';
+import { useParentRecord } from './useAncestorTrail';
 
 /** Recursively extract the first error message from possibly nested FieldErrors. */
 function getFirstFormError(errors: FieldErrors): string | undefined {
@@ -55,16 +58,71 @@ const FIELD_SECTION: Record<string, SectionKey> = {
   images: 'media',
 };
 
+type MassContext = { parent?: Product; saved?: Product };
+
+/**
+ * The schema's resolver plus the mass checks: an error finding on a weight or amount the
+ * person changed and has not confirmed becomes a field error, so neither the blur-save nor
+ * Save sends it (offline, nor queues it). See blockingMassFinding.
+ */
+// The schema checks editable fields. Keep record identity and role in the submitted snapshot.
+const schemaResolver = zodResolver(productSchema, undefined, { raw: true }) as Resolver<
+  ProductFormValues,
+  MassContext
+>;
+export const massCheckedResolver: Resolver<ProductFormValues, MassContext> = async (
+  values,
+  context,
+  options,
+) => {
+  const snapshot = { ...values };
+  const result = await schemaResolver(snapshot, context, options);
+  const product = snapshot as Product;
+  const block = blockingMassFinding(
+    product,
+    inlineMassFindings(product, context?.parent),
+    context?.saved,
+  );
+  if (!block) return result;
+  const error = { type: 'mass', message: block.message };
+  const errors: FieldErrors<ProductFormValues> = { ...result.errors };
+  if (block.field === 'amountInParent') errors.amountInParent = error;
+  else errors.physicalProperties = { ...errors.physicalProperties, weight: error };
+  return { values: {}, errors };
+};
+
+/** The product form, validated by the schema and the mass checks against the parent record. */
+function useMassCheckedForm(serverProduct: Product | undefined, editMode: boolean) {
+  // Edit mode opens a saved record, so its parent is known before the form is.
+  const parent = useParentRecord(
+    editMode && serverProduct?.role === 'component' ? serverProduct.parentID : undefined,
+  );
+  const form = useForm<ProductFormValues, MassContext>({
+    resolver: massCheckedResolver,
+    context: { parent, saved: serverProduct },
+    // Loading sentinel until hydration resets to server data; otherwise
+    // `product` is a malformed `{}`.
+    defaultValues: newProduct(),
+    mode: 'onChange',
+  });
+  return { form, parent };
+}
+
 function buildValidationResult(
   formState: ReturnType<typeof useForm<ProductFormValues>>['formState'],
 ) {
   const { errors } = formState;
-  const firstErrorField = Object.keys(FIELD_SECTION).find((field) => field in errors);
+  const amountMassError = errors.amountInParent?.type === 'mass';
+  const firstErrorField = Object.keys(FIELD_SECTION).find(
+    (field) => field in errors && !(amountMassError && field === 'amountInParent'),
+  );
+  const firstSection = firstErrorField ? FIELD_SECTION[firstErrorField] : undefined;
   return {
     isValid: formState.isValid,
     error: getFirstFormError(errors),
     errorCount: Object.keys(errors).length,
-    firstErrorSection: firstErrorField ? FIELD_SECTION[firstErrorField] : undefined,
+    // The amount field is in Overview, but the mass finding and confirmation are under Weight.
+    firstErrorSection: amountMassError && firstSection !== 'overview' ? 'properties' : firstSection,
   };
 }
 
@@ -79,7 +137,16 @@ const BLUR_SAVE_FIELDS = new Set<FieldPath<ProductFormValues>>([
   'amountInParent',
   'physicalProperties',
   'circularityProperties',
+  'weightConfirmed',
 ]);
+
+/** A confirmation vouches for one weight and amount. */
+function withdrawWeightConfirmation({
+  getValues,
+  setValue,
+}: ReturnType<typeof useForm<ProductFormValues>>) {
+  if (getValues('weightConfirmed')) setValue('weightConfirmed', false, { shouldDirty: true });
+}
 
 function useProductFieldHandlers({
   form,
@@ -149,15 +216,23 @@ function useProductFieldHandlers({
   return {
     onProductNameChange: (newName: string) => void commit('name', newName.trim()),
     onChangeDescription: updateField('description'),
-    onChangePhysicalProperties: (patch: Partial<ProductFormValues['physicalProperties']>) =>
-      void commit('physicalProperties', { ...getValues('physicalProperties'), ...patch }),
+    onChangePhysicalProperties: (patch: Partial<ProductFormValues['physicalProperties']>) => {
+      if ('weight' in patch && patch.weight !== getValues('physicalProperties').weight) {
+        withdrawWeightConfirmation(form);
+      }
+      void commit('physicalProperties', { ...getValues('physicalProperties'), ...patch });
+    },
     onChangeCircularityProperties: (patch: Partial<ProductFormValues['circularityProperties']>) =>
       void commit('circularityProperties', { ...getValues('circularityProperties'), ...patch }),
     onBrandChange: updateField('brand'),
     onModelChange: updateField('model'),
     onTypeChange: updateField('productTypeID'),
     onImagesChange: updateField('images'),
-    onAmountInParentChange: updateField('amountInParent'),
+    onAmountInParentChange: (amount: FieldPathValue<ProductFormValues, 'amountInParent'>) => {
+      if (amount !== getValues('amountInParent')) withdrawWeightConfirmation(form);
+      void commit('amountInParent', amount);
+    },
+    onConfirmWeight: updateField('weightConfirmed'),
     onVideoChange: updateField('videos'),
   };
 }
@@ -190,6 +265,7 @@ function useProductFormActions({
   amountFlushRef,
   deleteMutation,
   dialog,
+  form,
   idempotencyKeyRef,
   isDirty,
   onDeleteSuccess,
@@ -197,14 +273,13 @@ function useProductFormActions({
   onSaveSuccess,
   product,
   replace,
-  reset,
   saveMutation,
   serverProduct,
-  setValue,
 }: {
   amountFlushRef: RefObject<AmountDraftFlush | null>;
   deleteMutation: ReturnType<typeof useDeleteProductMutation>;
   dialog: ReturnType<typeof useDialog>;
+  form: ReturnType<typeof useForm<ProductFormValues>>;
   idempotencyKeyRef: RefObject<string | null>;
   isDirty: boolean;
   onDeleteSuccess?: () => void;
@@ -212,25 +287,12 @@ function useProductFormActions({
   onSaveSuccess?: (savedId: number) => void;
   product: Product;
   replace: ReturnType<typeof useRouter>['replace'];
-  reset: ReturnType<typeof useForm<ProductFormValues>>['reset'];
   saveMutation: ReturnType<typeof useSaveProductMutation>;
   serverProduct: Product | undefined;
-  setValue: ReturnType<typeof useForm<ProductFormValues>>['setValue'];
 }) {
-  const saveAndExit = useSingleFlight(async () => {
-    // Save can fire before AmountChip's input blurs (see amountDraftFlush.ts).
-    const flushedAmount = amountFlushRef.current?.();
-    const currentProduct =
-      flushedAmount !== undefined ? { ...product, amountInParent: flushedAmount } : product;
-    // `isDirty` is last render's snapshot; a synchronous flush has not reached it.
-    const effectiveIsDirty = isDirty || flushedAmount !== undefined;
-
-    // Clean form: close without writing.
-    if (!effectiveIsDirty) {
-      if (typeof currentProduct.id === 'number') onSaveSuccess?.(currentProduct.id);
-      return;
-    }
-
+  const { getValues, handleSubmit, reset, setValue } = form;
+  const submit = async (validated: ProductFormValues) => {
+    const currentProduct = validated as Product;
     try {
       // One Idempotency-Key per draft, not per attempt: a second press of Save
       // after a lost response must replay, not create a second record.
@@ -269,6 +331,25 @@ function useProductFormActions({
         message: getErrorMessage(err, "Couldn't save. Try again."),
         buttons: [{ text: 'OK' }],
       });
+    }
+  };
+
+  const saveAndExit = useSingleFlight(async () => {
+    // Save can fire before AmountChip's input blurs. Commit the draft to the form,
+    // not to the blur-save path, so one validated snapshot reaches the mutation.
+    const flushedAmount = amountFlushRef.current?.();
+    const amountChanged =
+      flushedAmount !== undefined && flushedAmount !== (getValues('amountInParent') ?? 1);
+    if (amountChanged) {
+      withdrawWeightConfirmation(form);
+      setValue('amountInParent', flushedAmount, { shouldDirty: true });
+    }
+
+    if (isDirty || amountChanged) {
+      await handleSubmit(submit)();
+    } else {
+      const currentId = getValues('id');
+      if (typeof currentId === 'number') onSaveSuccess?.(currentId);
     }
   });
 
@@ -359,14 +440,8 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
   const activeQuery = isBaseRole ? baseQuery : componentQuery;
   const { data: serverProduct, isLoading, isError, error, refetch } = activeQuery;
 
-  const form = useForm<ProductFormValues>({
-    resolver: zodResolver(productSchema),
-    // Loading sentinel until hydration resets to server data; otherwise
-    // `product` is a malformed `{}`.
-    defaultValues: newProduct(),
-    mode: 'onChange',
-  });
-  const { reset, setValue, formState, trigger } = form;
+  const { form, parent } = useMassCheckedForm(serverProduct, options.initialEditMode === true);
+  const { reset, formState, trigger } = form;
   const { isDirty } = formState;
 
   const product = useWatch({
@@ -377,13 +452,16 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
   // Per-screen constant (?edit=1); nothing flips it at runtime.
   const editMode = options.initialEditMode === true;
 
+  const massFindings = editMode ? inlineMassFindings(product, parent) : [];
+
   useProductFormHydration({ editMode, reset, serverProduct });
 
   // Validate eagerly so the save-FAB tooltip can say what is missing before
   // the user touches a field.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a newly loaded parent changes the resolver context, not trigger.
   useEffect(() => {
     if (editMode) trigger().catch(() => {});
-  }, [editMode, trigger]);
+  }, [editMode, parent, trigger]);
 
   const saveMutation = useSaveProductMutation();
   const deleteMutation = useDeleteProductMutation();
@@ -413,6 +491,7 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
     amountFlushRef,
     deleteMutation,
     dialog,
+    form,
     idempotencyKeyRef,
     isDirty,
     onDeleteSuccess: options.onDeleteSuccess,
@@ -420,10 +499,8 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
     onSaveSuccess: options.onSaveSuccess,
     product,
     replace,
-    reset,
     saveMutation,
     serverProduct,
-    setValue,
   });
 
   const isProductComponent = product.role === 'component';
@@ -436,6 +513,7 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
     serverProduct,
     isProductComponent,
     validationResult,
+    massFindings,
     isLoading,
     isError,
     error,

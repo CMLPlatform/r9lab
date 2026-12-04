@@ -47,6 +47,8 @@ type ProductPageContentProps = {
   onBrandChange: SectionRenderProps['onBrandChange'];
   onModelChange: SectionRenderProps['onModelChange'];
   onAmountInParentChange: SectionRenderProps['onAmountInParentChange'];
+  massFindings?: SectionRenderProps['massFindings'];
+  onConfirmWeight?: SectionRenderProps['onConfirmWeight'];
   onTypeChange: SectionRenderProps['onTypeChange'];
   onChangePhysicalProperties: SectionRenderProps['onChangePhysicalProperties'];
   onChangeCircularityProperties: SectionRenderProps['onChangeCircularityProperties'];
@@ -78,6 +80,8 @@ export function ProductPageContent({
   onBrandChange,
   onModelChange,
   onAmountInParentChange,
+  massFindings,
+  onConfirmWeight,
   onTypeChange,
   onChangePhysicalProperties,
   onChangeCircularityProperties,
@@ -129,6 +133,8 @@ export function ProductPageContent({
     onBrandChange,
     onModelChange,
     onAmountInParentChange,
+    massFindings,
+    onConfirmWeight,
     onTypeChange,
     onChangePhysicalProperties,
     onChangeCircularityProperties,

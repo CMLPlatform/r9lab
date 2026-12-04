@@ -19,6 +19,8 @@ export type ApiComponentTreeItem = components['schemas']['ComponentReadWithRecur
 export type ApiProductCreate = components['schemas']['ProductCreateWithComponents'];
 export type ApiProductUpdate = components['schemas']['ProductUpdate'];
 export type ApiProductRevision = components['schemas']['ProductRevisionRead'];
+export type ApiMassCheck = components['schemas']['MassCheckRead'];
+export type ApiMassFinding = components['schemas']['MassFinding'];
 // ─── Materials ───────────────────────────────────────────────────────────────
 export type ApiMaterialLink = components['schemas']['MaterialProductLinkReadWithinProduct'];
 export type ApiMaterialUnit = components['schemas']['Unit'];

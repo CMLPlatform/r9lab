@@ -16,6 +16,7 @@ import { QUEUED_OFFLINE_LABEL } from '@/features/products/queries';
 import { useCaptureScreen } from '@/features/products/useCaptureScreen';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import {
+  MAX_COMPONENT_AMOUNT,
   PRODUCT_NAME_MAX_LENGTH,
   PRODUCT_NAME_MIN_LENGTH,
 } from '@/services/api/validation/productSchema';
@@ -154,7 +155,12 @@ export function CaptureScreen({ entityRole: role, parentID, parentRole }: Captur
             </DocsLink>
 
             {role === 'component' ? (
-              <AmountStepper value={amount} onChange={setAmount} label="How many of these" />
+              <AmountStepper
+                value={amount}
+                onChange={setAmount}
+                max={MAX_COMPONENT_AMOUNT}
+                label="How many of these"
+              />
             ) : null}
 
             <View className="flex-row flex-wrap gap-3">

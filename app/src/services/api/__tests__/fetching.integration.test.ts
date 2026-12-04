@@ -203,6 +203,18 @@ describe('Fetching API Service logic', () => {
   // ─── getBaseProduct / getComponent ──────────────────────
 
   describe('getBaseProduct', () => {
+    it.each([undefined, false, true])(
+      'keeps weight confirmation absent on legacy responses (%s)',
+      async (weightConfirmed) => {
+        server.use(
+          http.get(`${API_URL}/products/42`, () =>
+            HttpResponse.json({ ...rawProductData, weight_confirmed: weightConfirmed }),
+          ),
+        );
+        expect((await getBaseProduct(42)).weightConfirmed).toBe(weightConfirmed);
+      },
+    );
+
     it('fetches and maps a base product by id', async () => {
       server.use(http.get(`${API_URL}/products/42`, () => HttpResponse.json(rawProductData)));
 

@@ -51,6 +51,28 @@ component you weighed counts as a whole; one you did not weigh counts through it
 If some components have no weight, the list shows the total as "at least" and says how many are
 missing.
 
+### Weight checks
+
+While you type a weight, the app compares it with the parent record and with the record's own
+parts. A part cannot weigh more than what it is part of, and the parts cannot add up to much more
+than the whole. Some checks stop the save, others only ask:
+
+- **Stops the save:** a part heavier than its parent, an amount that makes the parts heavier than
+  the parent, or parts that add up to more than 1.25 times the parent.
+- **Asks you to check:** parts that add up to 1.15 to 1.25 times the parent, a weight about 10,
+  100 or 1,000 times the parts with the same name, a weight under 1 mg or over a tonne.
+
+When a decimal slip would explain the gap, the message names the weight that would fit. If the
+weight is right, for example because the parent was weighed without a part, turn on **This weight
+is right**. The save goes through and the record keeps a note that the weight was checked. A new
+weight or amount clears that note. The mass check does not block a save for weights or amounts
+already on the record.
+
+A saved product's Properties section shows a **Mass check** for the whole product: the recorded
+weight, what the parts add up to, the gap, and every check that fails at any level. It also counts
+notes on placeholder names, duplicate names, parts with no weight or no material, and stand-in
+bill-of-materials rows (42 g or 42 kg of material 1).
+
 The circularity notes ask for three observations. *Disassemblability* is how easily the item comes
 apart and whether doing so damages the parts: tools needed, glued or welded joins, and anything you
 had to break. *Recyclability* and *remanufacturability* are the same kind of observation about the

@@ -10,7 +10,12 @@ import { useDialog } from '@/components/base/dialogContext';
 import { baseProductQueryOptions, componentQueryOptions } from '@/features/product-entity/queries';
 import { fetchCpvChildren } from '@/services/api/categories';
 import { ApiError } from '@/services/api/errors';
-import { getComponentTree, type ProductsQuery, products } from '@/services/api/products';
+import {
+  getComponentTree,
+  getMassCheck,
+  type ProductsQuery,
+  products,
+} from '@/services/api/products';
 import {
   fetchProductTypesByName,
   searchProductBrands,
@@ -173,6 +178,13 @@ export const componentTreeQueryOptions = (id: number) =>
     queryFn: () => getComponentTree(id),
   });
 
+/** The mass checks over a base product's whole tree; any save in the tree invalidates them. */
+export const massCheckQueryOptions = (id: number) =>
+  queryOptions({
+    queryKey: ['massCheck', id] as const,
+    queryFn: () => getMassCheck(id),
+  });
+
 function invalidateAfterSave(queryClient: QueryClient, product: Product, savedId: number) {
   const isComponent = product.role === 'component';
   const savedKey = isComponent
@@ -181,6 +193,8 @@ function invalidateAfterSave(queryClient: QueryClient, product: Product, savedId
   queryClient.invalidateQueries({ queryKey: savedKey });
   queryClient.invalidateQueries({ queryKey: ['products'] });
   queryClient.invalidateQueries({ queryKey: ['componentTree'] });
+  // Any weight in a tree changes its root's mass check, and the root is not known here.
+  queryClient.invalidateQueries({ queryKey: ['massCheck'] });
   // The owner's counts (products, photos, weight) on the account and profile screens.
   queryClient.invalidateQueries({ queryKey: ['publicProfile'] });
 
@@ -351,6 +365,8 @@ export function useDeleteProductMutation() {
       }
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['componentTree'] });
+      // Any weight in a tree changes its root's mass check, and the root is not known here.
+      queryClient.invalidateQueries({ queryKey: ['massCheck'] });
       queryClient.invalidateQueries({ queryKey: ['publicProfile'] });
 
       // Refresh the parent's components list; its role is unknown, so

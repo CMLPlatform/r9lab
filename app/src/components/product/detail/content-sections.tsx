@@ -5,6 +5,7 @@ import type { SectionKey } from '@/components/base/SectionNavContext';
 import ProductDescription from '@/components/product/ProductDescription';
 import ProductVideo from '@/components/product/ProductVideo';
 import { entityLabel, type Product } from '@/types/Product';
+import { MassCheckSummary } from './MassCheckSummary';
 import { OverviewFacts } from './OverviewFacts';
 import ProductCircularityProperties from './ProductCircularityProperties';
 import ProductComponents from './ProductComponents';
@@ -24,6 +25,9 @@ export type SectionRenderProps = {
   onModelChange: ComponentProps<typeof ProductTags>['onModelChange'];
   onAmountInParentChange: ComponentProps<typeof ProductTags>['onAmountChange'];
   onTypeChange: ComponentProps<typeof ProductType>['onTypeChange'];
+  /** Mass checks on the weight and amount being edited; empty outside edit mode. */
+  massFindings: ComponentProps<typeof ProductPhysicalProperties>['massFindings'];
+  onConfirmWeight: ComponentProps<typeof ProductPhysicalProperties>['onConfirmWeight'];
   onChangePhysicalProperties: ComponentProps<
     typeof ProductPhysicalProperties
   >['onChangePhysicalProperties'];
@@ -153,7 +157,15 @@ export const SECTIONS: SectionConfig[] = [
           product={props.product}
           editMode={props.editMode}
           onChangePhysicalProperties={props.onChangePhysicalProperties}
+          massFindings={props.massFindings}
+          onConfirmWeight={props.onConfirmWeight}
         />
+        {/* The whole tree's checks, for a saved base product; edit mode has the inline ones. */}
+        {!props.editMode &&
+        props.product.role === 'product' &&
+        typeof props.product.id === 'number' ? (
+          <MassCheckSummary productId={props.product.id} />
+        ) : null}
         <ProductMaterials
           product={props.product}
           editMode={props.editMode}
