@@ -51,6 +51,11 @@ class Product(ProductFieldsMixin, TimeStampMixinBare, Base):
     __table_args__ = (
         Index("product_search_vector_idx", "search_vector", postgresql_using="gin"),
         Index(
+            "product_lookup_keys_idx",
+            text("r9lab_product_lookup_keys(brand::text, model::text)"),
+            postgresql_using="gin",
+        ),
+        Index(
             "product_name_trgm_idx",
             func.relab_unaccent(literal_column("name")).label("name_unaccent"),
             postgresql_using="gin",

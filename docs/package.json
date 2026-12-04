@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "0.4.10",
-    "@astrojs/starlight": "0.43.1",
+    "@astrojs/starlight": "0.43.2",
     "@mermaid-js/layout-elk": "^1.0.0",
     "@scalar/api-reference": "^1.78.1",
     "astro": "catalog:",
@@ -40,7 +40,7 @@
     "@types/node": "catalog:",
     "linkinator": "8.1.0",
     "typescript": "catalog:",
-    "vitest": "5.1.0",
+    "vitest": "5.1.2",
     "wrangler": "catalog:"
   }
 }

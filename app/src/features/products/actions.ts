@@ -55,6 +55,17 @@ export function useProductsActions({
   updateParams: (newParams: RouterSetParams) => void;
 }) {
   const clearQuery = useCallback(() => updateParams({ q: undefined }), [updateParams]);
+  const clearFilters = useCallback(
+    () =>
+      updateParams({
+        days: undefined,
+        brands: undefined,
+        types: undefined,
+        components: undefined,
+        complete: undefined,
+      }),
+    [updateParams],
+  );
   const applySort = useCallback(
     (sort: readonly string[]) => updateParams({ sort: sort.length ? sort.join(',') : undefined }),
     [updateParams],
@@ -101,6 +112,7 @@ export function useProductsActions({
 
   return {
     clearQuery,
+    clearFilters,
     applySort,
     toggleMine,
     clearMine,

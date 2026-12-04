@@ -1,7 +1,7 @@
 """add product weight_confirmed
 
 Revision ID: e5c8a1f3b7d2
-Revises: 6e2b9d4a1c83
+Revises: e76fa9b901dc
 Create Date: 2026-12-03
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "e5c8a1f3b7d2"
-down_revision: str | None = "6e2b9d4a1c83"
+down_revision: str | None = "e76fa9b901dc"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
