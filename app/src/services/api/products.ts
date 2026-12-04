@@ -15,6 +15,7 @@ import type {
   ApiMaterialLink,
   ApiPaginatedProducts,
   ApiPaginatedRevisions,
+  ApiRepairResources,
   ApiVideoRead,
 } from '@/types/api';
 import type { Product, ProductMaterial } from '@/types/Product';
@@ -246,6 +247,16 @@ export async function getRevisions(
   const response = await (signedIn ? fetchWithAuth : apiFetch)(url, { method: 'GET' });
   if (!response.ok) await throwFromResponse(response, "Couldn't load the edit history. Try again.");
   return (await response.json()) as ApiPaginatedRevisions;
+}
+
+/** Public repair guides and repair outcomes for a base product: other sources' data, not R9lab's. */
+export async function getRepairResources(id: number): Promise<ApiRepairResources> {
+  const response = await apiFetch(new URL(`${baseUrl}/products/${id}/repair-resources`), {
+    method: 'GET',
+  });
+  if (!response.ok)
+    await throwFromResponse(response, "Couldn't load repair information. Try again.");
+  return (await response.json()) as ApiRepairResources;
 }
 
 export function newProduct(

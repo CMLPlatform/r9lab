@@ -49,6 +49,7 @@ DEFAULT_OUTBOUND_HTTP_ALLOWED_URLS: tuple[OutboundHttpsUrl, ...] = (
     AnyUrl("https://api.pwnedpasswords.com/range/"),
     AnyUrl("https://raw.githubusercontent.com/disposable/disposable-email-domains/master/domains.txt"),
     AnyUrl("https://www.googleapis.com/youtube/v3/"),
+    AnyUrl("https://www.ifixit.com/api/2.0/search/"),
 )
 
 
