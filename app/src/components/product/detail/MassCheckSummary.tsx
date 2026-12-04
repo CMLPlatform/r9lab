@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { AppText } from '@/components/base/AppText';
+import { DisclosureRow } from '@/components/base/DisclosureRow';
 import { ErrorState } from '@/components/base/ErrorState';
 import { Icon } from '@/components/base/Icon';
 import { massCheckQueryOptions } from '@/features/products/queries';
@@ -10,7 +11,7 @@ import type { ApiMassCheck, ApiMassFinding } from '@/types/api';
 import { heading } from '@/utils/a11y';
 
 const grams = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-// A long list buries the first finding; the audit command lists them all.
+// Start with a short list so the most urgent findings stay visible.
 const SHOWN_FINDINGS = 6;
 
 const SEVERITY_LABEL: Record<ApiMassFinding['severity'], string> = {
@@ -38,10 +39,7 @@ function summaryLine(check: ApiMassCheck): string {
   return `${recorded}; ${parts}${gap}.`;
 }
 
-/**
- * The mass checks over the whole product tree, from the API: recorded mass, parts sum and gap,
- * then the errors and warnings. Notes (record and data-quality findings) are counted, not listed.
- */
+/** Recorded and component weights, with an expandable list of findings for the whole tree. */
 export function MassCheckSummary({ productId }: { productId: number }) {
   const { data: check, isError, isPaused, refetch } = useQuery(massCheckQueryOptions(productId));
   const retry = useCallback(() => void refetch(), [refetch]);
@@ -52,7 +50,7 @@ export function MassCheckSummary({ productId }: { productId: number }) {
         Mass check
       </AppText>
       {check ? (
-        <MassCheckResults check={check} />
+        <MassCheckResults key={productId} check={check} />
       ) : isError && !isPaused ? (
         <ErrorState
           compact
@@ -73,23 +71,43 @@ export function MassCheckSummary({ productId }: { productId: number }) {
 
 function MassCheckResults({ check }: { check: ApiMassCheck }) {
   const theme = useAppTheme();
-  const listed = check.findings.filter((finding) => finding.severity !== 'info');
-  const notes = check.findings.length - listed.length;
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useCallback(() => setExpanded((current) => !current), []);
+  const ordered = [...check.findings].sort((a, b) => findingPriority(a) - findingPriority(b));
+  const actionable = ordered.filter((finding) => finding.severity !== 'info');
+  const listed = expanded ? ordered : actionable.slice(0, SHOWN_FINDINGS);
+  const notes = ordered.length - actionable.length;
   const canCompare = (check.recorded_g ?? 0) > 0 && (check.parts_g ?? 0) > 0;
   return (
     <>
       <AppText variant="caption">{summaryLine(check)}</AppText>
-      {listed.length === 0 ? (
-        canCompare ? (
-          <AppText variant="caption" className="text-muted-foreground">
-            No issues found in the weights checked.
-          </AppText>
-        ) : null
-      ) : (
+      {actionable.length === 0 && canCompare ? (
+        <AppText variant="caption" className="text-muted-foreground">
+          No issues found in the weights checked.
+        </AppText>
+      ) : null}
+      {!expanded && notes > 0 ? (
+        <AppText variant="caption" className="text-muted-foreground">
+          {notes} {notes === 1 ? 'note' : 'notes'} from the check.
+        </AppText>
+      ) : null}
+      {ordered.length > Math.min(actionable.length, SHOWN_FINDINGS) ? (
+        <DisclosureRow
+          label={
+            expanded
+              ? 'Show fewer findings'
+              : `Show all ${ordered.length} ${ordered.length === 1 ? 'finding' : 'findings'}`
+          }
+          expanded={expanded}
+          onPress={toggle}
+        />
+      ) : null}
+      {listed.length > 0 ? (
         <View role="list" className="gap-1">
-          {listed.slice(0, SHOWN_FINDINGS).map((finding) => (
+          {listed.map((finding, index) => (
             <View
-              key={`${finding.rule}-${finding.node_id}`}
+              // biome-ignore lint/suspicious/noArrayIndexKey: one node can have repeated findings from identical material rows.
+              key={`${finding.rule}-${finding.node_id}-${index}`}
               role="listitem"
               className="flex-row gap-2"
             >
@@ -114,18 +132,13 @@ function MassCheckResults({ check }: { check: ApiMassCheck }) {
               </AppText>
             </View>
           ))}
-          {listed.length > SHOWN_FINDINGS ? (
-            <AppText variant="caption" className="text-muted-foreground">
-              And {listed.length - SHOWN_FINDINGS} more.
-            </AppText>
-          ) : null}
         </View>
-      )}
-      {notes > 0 ? (
-        <AppText variant="caption" className="text-muted-foreground">
-          {notes} {notes === 1 ? 'note' : 'notes'} on names, materials or missing weights.
-        </AppText>
       ) : null}
     </>
   );
+}
+
+function findingPriority(finding: ApiMassFinding): number {
+  if (finding.severity === 'error' && !finding.confirmed) return 0;
+  return finding.severity === 'info' ? 2 : 1;
 }

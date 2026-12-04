@@ -26,6 +26,8 @@ const respond = (check: ApiMassCheck) =>
   server.use(http.get(`${API_URL}/products/10/mass-check`, () => HttpResponse.json(check)));
 
 // The severity leads the line, so the finding's message is matched as its tail.
+const FINDING_LINES = /^(Impossible|Check|Note).*: Base:/;
+const UNCHECKED_READING = /Unchecked reading/;
 const IMPOSSIBLE_LINE = /^Impossible: Base: 1,200 g is more than its parent/;
 
 describe('MassCheckSummary', () => {
@@ -47,7 +49,38 @@ describe('MassCheckSummary', () => {
       await screen.findByText('Recorded 500 g; parts add up to 481 g, 19 g not accounted for.'),
     ).toBeOnTheScreen();
     expect(screen.getByText(IMPOSSIBLE_LINE)).toBeOnTheScreen();
-    expect(screen.getByText('1 note on names, materials or missing weights.')).toBeOnTheScreen();
+    expect(screen.getByText('1 note from the check.')).toBeOnTheScreen();
+  });
+
+  it('puts unchecked errors first and lets readers reveal and collapse the full list', async () => {
+    respond({
+      product_id: 10,
+      recorded_g: 500,
+      parts_g: 520,
+      parts_missing: 0,
+      gap_g: -20,
+      findings: [
+        finding({ node_id: 1, severity: 'error', confirmed: true, message: 'Checked reading' }),
+        ...Array.from({ length: 6 }, (_, index) =>
+          finding({ node_id: index + 2, severity: 'warning', message: `Warning ${index + 1}` }),
+        ),
+        finding({ node_id: 8, message: 'Unchecked reading' }),
+        finding({ node_id: 9, severity: 'info', message: 'Recorded note' }),
+      ],
+    });
+    await renderWithProviders(<MassCheckSummary productId={10} />);
+
+    const show = await screen.findByRole('button', { name: 'Show all 9 findings' });
+    expect(screen.getAllByText(FINDING_LINES)[0]).toHaveTextContent(UNCHECKED_READING);
+    expect(screen.getAllByText(FINDING_LINES)).toHaveLength(6);
+    expect(screen.queryByText('Recorded note', { exact: false })).toBeNull();
+
+    await fireEvent.press(show);
+    expect(screen.getAllByText(FINDING_LINES)).toHaveLength(9);
+    expect(screen.getByText('Recorded note', { exact: false })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Show fewer findings' }));
+    expect(screen.getAllByText(FINDING_LINES)).toHaveLength(6);
   });
 
   it('does not imply a comparison when no component weights were recorded', async () => {
