@@ -347,3 +347,342 @@ def test_database_mapper_preserves_the_mass_check_inputs() -> None:
             }
         ],
     }
+
+
+@pytest.mark.parametrize(
+    ("tree", "rule", "recorded", "reference", "message"),
+    [
+        (
+            ROUTER_DECIMAL_SLIP,
+            MassRule.COMPONENT_HEAVIER_THAN_PARENT,
+            7450,
+            280,
+            (
+                "7,450 g is more than its parent, Board assembly (280 g). "
+                "A part cannot weigh more than the whole: one of the two weights is wrong."
+            ),
+        ),
+        (
+            ROUTER_DECIMAL_SLIP,
+            MassRule.PARTS_EXCEED_PARENT,
+            280,
+            7650,
+            (
+                "Its parts add up to 7,650 g, 27.32 times its weight of 280 g. "
+                "Heat sink at 74.5 g instead of 7,450 g would fit."
+            ),
+        ),
+        (
+            ROUTER_DECIMAL_SLIP,
+            MassRule.LEAF_SUM_MISMATCH,
+            600,
+            7968,
+            "Its smallest parts add up to 7,968 g, 13.28 times its weight of 600 g.",
+        ),
+        (
+            SANDER_AMOUNT,
+            MassRule.AMOUNT_EXCEEDS_PARENT,
+            120,
+            100,
+            "2 times 60 g is 120 g, more than its parent, Orchid palm sander (100 g). Check the weight or the amount.",
+        ),
+        (
+            SANDER_AMOUNT,
+            MassRule.PARTS_EXCEED_PARENT,
+            100,
+            150,
+            "Its parts add up to 150 g, 1.50 times its weight of 100 g.",
+        ),
+        (
+            PHONE_UNACCOUNTED,
+            MassRule.PARTS_BELOW_PARENT,
+            200,
+            130,
+            "Its parts add up to 130 g, 70 g short of its weight of 200 g. Are parts missing?",
+        ),
+        (
+            HINGE_SCREWS,
+            MassRule.UNIT_SLIP_SIBLINGS,
+            120,
+            1.25,
+            "120 g is about 100 times more than its namesakes (1.25 g). A decimal or unit slip?",
+        ),
+        (
+            ZERO_WEIGHT,
+            MassRule.WEIGHT_ZERO,
+            0,
+            None,
+            "A weight of 0 g usually stands for one that was not measured. Leave it empty instead, or weigh it.",
+        ),
+        (NEGATIVE_WEIGHT, MassRule.WEIGHT_NOT_POSITIVE, -5, None, "The weight must be a positive number."),
+        (INFINITE_WEIGHT, MassRule.WEIGHT_NOT_POSITIVE, None, None, "The weight must be a positive number."),
+        (
+            MICROGRAM_SCREW,
+            MassRule.WEIGHT_TOO_SMALL,
+            0.000001,
+            None,
+            "1e-06 g is below what a lab scale reads. Check the unit.",
+        ),
+        (
+            TONNE_KETTLE,
+            MassRule.WEIGHT_TOO_LARGE,
+            2000000,
+            None,
+            "2,000,000 g is over a tonne. Check the unit: weights are in grams.",
+        ),
+        (
+            DENSE_MAGNET,
+            MassRule.DENSITY_TOO_HIGH,
+            50,
+            None,
+            "Weight and size give 50 g/cm³, denser than tungsten. Check the weight or the dimensions.",
+        ),
+        (
+            FLUFFY_SHADE,
+            MassRule.DENSITY_TOO_LOW,
+            5,
+            None,
+            (
+                "Weight and size give 0.00019 g/cm³, lighter than foam. Fine for a hollow shape; "
+                "otherwise check the weight or the dimensions."
+            ),
+        ),
+        (
+            node(1, "Otter fan", 10, part(2, "Motor", 1e308, amount=10)),
+            MassRule.PARTS_EXCEED_PARENT,
+            10,
+            None,
+            "The parts exceed the largest weight the system can represent. Check their weights and amounts.",
+        ),
+    ],
+)
+def test_mass_finding_explains_the_measurement(
+    tree: dict[str, Any],
+    rule: MassRule,
+    recorded: float | None,
+    reference: float | None,
+    message: str,
+) -> None:
+    """Findings include the names and values someone needs to locate and fix the entry."""
+    report = check_product_masses(tree)
+    assert report.product_id == tree["id"]
+    finding = next(f for f in report.findings if f.rule is rule)
+    assert finding.category == "mass"
+    assert finding.recorded_g == (pytest.approx(recorded, rel=1e-9, abs=1e-12) if recorded is not None else None)
+    assert finding.reference_g == (pytest.approx(reference, rel=1e-9, abs=1e-12) if reference is not None else None)
+    assert finding.message == message
+
+
+def test_record_findings_explain_how_to_fill_missing_data() -> None:
+    """Ignore nameless duplicates but distinguish missing weights, names, and materials."""
+    tree = node(
+        1,
+        "Otter fan",
+        20,
+        part(2, "Screw", None, product_type_id=None),
+        part(3, " screw ", 5),
+        part(4, "", 5),
+        part(5, "", 5),
+        part(6, "IR", 5),
+    )
+    report = check_product_masses(tree)
+    assert [(f.rule, f.node_name, f.message) for f in report.findings if f.category == "record"] == [
+        (
+            MassRule.DUPLICATE_SIBLING_NAMES,
+            "Otter fan",
+            (
+                "2 of its parts are called 'screw'. Copies of one part can be one part with an "
+                "amount; different parts are easier to check with names that tell them apart."
+            ),
+        ),
+        (MassRule.LEAF_WITHOUT_WEIGHT, "Screw", "Not weighed: totals above it are partial."),
+        (
+            MassRule.LEAF_WITHOUT_MATERIAL,
+            "Screw",
+            "No material: no type, no bill of materials and no 'Material:' line in the description.",
+        ),
+        (MassRule.PLACEHOLDER_NAME, "", "'' looks like a placeholder name."),
+        (MassRule.PLACEHOLDER_NAME, "", "'' looks like a placeholder name."),
+    ]
+
+
+@pytest.mark.parametrize(("unit", "display", "recorded"), [("g", "g", 42), (Unit.KILOGRAM, "kg", 42000)])
+def test_stand_in_finding_shows_grams_and_original_unit(unit: str | Unit, display: str, recorded: float) -> None:
+    """Show the same stand-in whether its unit came from JSON or the API enum."""
+    tree = node(1, "Otter fan", 500, bill_of_materials=[{"material_id": 1, "quantity": 42.0, "unit": unit}])
+    [finding] = check_product_masses(tree).findings
+    assert finding.recorded_g == recorded
+    assert finding.message == (
+        f"Bill of materials row of 42 {display} of material 1: a stand-in, not a "
+        "measurement. It is not counted as mass."
+    )
+
+
+@pytest.mark.parametrize(
+    ("weight", "parts", "rules"),
+    [
+        (100, [80], []),
+        (100, [55, 60], []),
+        (100, [60, 65], [MassRule.PARTS_EXCEED_PARENT]),
+        (100, [106], []),
+        (0.25, [0.625, 0.625], []),
+        (1.25, [0.25], []),
+        (0.125, [0.5, 0.75], [MassRule.PARTS_EXCEED_PARENT, MassRule.LEAF_SUM_MISMATCH]),
+        (0, [10], [MassRule.WEIGHT_ZERO]),
+        (0.5, [0.9, 0.9], [MassRule.PARTS_EXCEED_PARENT, MassRule.LEAF_SUM_MISMATCH]),
+    ],
+)
+def test_assembly_thresholds(weight: float, parts: list[float], rules: list[MassRule]) -> None:
+    """Check the exact tolerance and rounding boundaries, not only large outliers."""
+    tree = node(1, "Otter fan", weight, *(part(i + 2, f"Blade {i}", g) for i, g in enumerate(parts)))
+    findings = check_product_masses(tree).findings
+    assert [f.rule for f in findings] == rules
+    if rules == [MassRule.PARTS_EXCEED_PARENT]:
+        assert findings[0].severity == MassSeverity.WARNING
+
+
+def test_part_total_reaches_unweighed_branches_without_losing_earlier_parts() -> None:
+    """A recursion adds to both the running subtotal and the missing count."""
+    tree = node(
+        1,
+        "Otter fan",
+        100,
+        part(2, "Case", 20, amount=None),
+        part(3, "Fastener", None),
+        part(4, "Motor", None, part(5, "Rotor", 10), part(6, "Shield", None), amount=2),
+        part(7, "Cord", None),
+    )
+    result = check_product_masses(tree)
+    assert (result.parts_g, result.parts_missing, result.gap_g) == (40, 3, 60)
+    assert all(f.category == "record" for f in result.findings)
+
+
+def test_leaf_total_multiplies_amounts_at_every_level() -> None:
+    """A part repeated in a repeated assembly contributes its full multiplicity."""
+    tree = node(1, "Otter fan", 30, part(2, "Assembly", 10, part(3, "Rotor", 15, amount=3), amount=2))
+    finding = next(f for f in check_product_masses(tree).findings if f.rule is MassRule.LEAF_SUM_MISMATCH)
+    assert finding.reference_g == 90
+
+
+def test_a_standalone_record_has_no_parts_total() -> None:
+    """No parts is different from parts adding up to zero."""
+    result = check_product_masses(node(1, "Otter fan", 1))
+    assert (result.product_id, result.recorded_g, result.parts_g, result.parts_missing, result.gap_g) == (
+        1,
+        1,
+        None,
+        0,
+        None,
+    )
+
+
+def test_does_not_skip_heavy_parts_or_suggest_a_correction_from_partial_weights() -> None:
+    """Unweighed parts do not hide an error or justify a correction."""
+    tree = node(1, "Otter fan", 100, part(2, "Housing", None), part(3, "Motor", 1000))
+    findings = check_product_masses(tree).findings
+    assert [(f.rule, f.suggested_g) for f in findings if f.category == "mass"] == [
+        (MassRule.COMPONENT_HEAVIER_THAN_PARENT, None),
+        (MassRule.PARTS_EXCEED_PARENT, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("children", "suggestion"),
+    [
+        ([part(2, "Clip", 450, amount=2)], 45),
+        ([part(2, "Rotor", 900)], 90),
+        ([part(2, "Rotor", 1100)], 110),
+        ([part(2, "Housing", 79), part(3, "Clip", 210.123456)], 21.012346),
+        ([part(2, "Housing", 100), part(3, "Rotor", 105)], 0.105),
+        ([part(2, "Housing", 97), part(3, "Rotor", 450)], 4.5),
+        ([part(2, "Housing", None, part(4, "Shell", 90)), part(3, "Rotor", 1000)], 10),
+    ],
+)
+def test_decimal_suggestion_picks_the_best_unambiguous_fit(
+    children: list[dict[str, Any]],
+    suggestion: float | None,
+) -> None:
+    """Use the amount and prefer plausible corrections from a complete sum."""
+    tree = node(1, "Otter fan", 100, *children)
+    finding = next(f for f in check_product_masses(tree).findings if f.rule is MassRule.PARTS_EXCEED_PARENT)
+    assert finding.suggested_g == (pytest.approx(suggestion, rel=1e-9, abs=1e-12) if suggestion is not None else None)
+
+
+@pytest.mark.parametrize(
+    ("weights", "names", "matches"),
+    [
+        ([10, 15, 125], ["Clip", "CLIP B", "clip C"], [(4, 125, 12.5, "10 times more")]),
+        (
+            [0, 0.5, 0.5, 0.0500123456],
+            ["Clip 0", "Clip 1", "Clip 2", "Clip 3"],
+            [(5, 0.0500123456, 0.500123, "10 times less")],
+        ),
+        ([1, 1, 16], ["Clip 1", "Clip 2", "Clip 3"], []),
+        ([1, 1, 10000], ["Clip 1", "Clip 2", "Clip 3"], []),
+        ([10, 10, 100], ["", "", "XXXX"], []),
+        ([1e100, 1e100, 1e-310], ["Clip 1", "Clip 2", "Clip 3"], []),
+    ],
+)
+def test_sibling_slip_needs_two_agreeing_references_and_a_power_of_ten(
+    weights: list[float],
+    names: list[str],
+    matches: list[tuple[int, float, float, str]],
+) -> None:
+    """Mixed case and indices group names, not different part sizes or arbitrary ratios."""
+    tree = node(
+        1,
+        "Otter fan",
+        1000,
+        *(part(i + 2, name, weight) for i, (name, weight) in enumerate(zip(names, weights, strict=True))),
+    )
+    findings = [f for f in check_product_masses(tree).findings if f.rule is MassRule.UNIT_SLIP_SIBLINGS]
+    assert len(findings) == len(matches)
+    for finding, (node_id, weight, suggested, direction) in zip(findings, matches, strict=True):
+        assert finding.node_id == node_id
+        assert finding.recorded_g == weight
+        assert finding.suggested_g == pytest.approx(suggested, rel=1e-9, abs=1e-12)
+        assert direction in finding.message
+
+
+@pytest.mark.parametrize(
+    ("weight", "dimensions", "rule"),
+    [
+        (0.001, {}, None),
+        (1_000_000, {}, None),
+        (1, {"height_cm": 0.1, "width_cm": 0.1, "depth_cm": 0.1}, MassRule.DENSITY_TOO_HIGH),
+        (19.3, {"height_cm": 1, "width_cm": 1, "depth_cm": 1}, None),
+        (1, {"height_cm": 10, "width_cm": 10, "depth_cm": 1}, None),
+        (5, {"height_cm": 0, "width_cm": 1, "depth_cm": 1}, None),
+    ],
+)
+def test_mass_and_density_limits_accept_the_exact_bounds(
+    weight: float,
+    dimensions: dict[str, float],
+    rule: MassRule | None,
+) -> None:
+    """Boundary measurements are accepted unless the density check just became applicable."""
+    report = check_product_masses(node(1, "Otter fan", weight) | dimensions)
+    assert [f.rule for f in report.findings] == ([rule] if rule else [])
+
+
+def test_decimal_suggestion_prefers_the_smaller_adjustment_if_candidates_tie() -> None:
+    """With equally close totals, prefer the smaller correction to the recorded weight."""
+    tree = node(1, "Otter fan", 144, part(2, "Housing", 138.5), part(3, "Rotor", 100))
+    finding = next(f for f in check_product_masses(tree).findings if f.rule is MassRule.PARTS_EXCEED_PARENT)
+    assert finding.suggested_g == 10
+
+
+@pytest.mark.parametrize(
+    ("weight", "parts", "amount", "overage"),
+    [(100, 53, 2, None), (0.5, 0.5, 4, 2)],
+)
+def test_amount_check_covers_small_parts_and_tolerates_the_exact_limit(
+    weight: float,
+    parts: float,
+    amount: int,
+    overage: int | None,
+) -> None:
+    """Apply the amount even to sub-gram parts, without warning at the exact limit."""
+    tree = node(1, "Otter fan", weight, part(2, "Clip", parts, amount=amount))
+    findings = [f for f in check_product_masses(tree).findings if f.rule is MassRule.AMOUNT_EXCEEDS_PARENT]
+    assert [f.recorded_g for f in findings] == ([overage] if overage is not None else [])

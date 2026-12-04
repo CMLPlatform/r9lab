@@ -1,9 +1,12 @@
 """Unit tests for common exception handlers."""
 
+import inspect
 import json
 from unittest.mock import MagicMock, patch
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from app.api.common.audit import AuditAction, AuditContext
@@ -14,6 +17,7 @@ from app.api.common.exceptions import (
 )
 from app.api.common.rate_limiting import RateLimitExceededError, rate_limit_exceeded_handler
 from app.api.common.routers.exceptions import create_exception_handler, register_exception_handlers
+from app.core.runtime import RequiredServiceUnavailableError
 
 
 async def test_api_error_without_details() -> None:
@@ -307,3 +311,41 @@ def test_rate_limit_response_emits_structured_event() -> None:
         "/v1/auth/bearer/login",
         context=AuditContext(outcome="denied", status_code=429),
     )
+
+
+async def test_registered_validation_handler_keeps_invalid_values_json_safe() -> None:
+    """Preserve the 422 contract even when the rejected input is not JSON-serializable."""
+    app = FastAPI()
+    register_exception_handlers(app)
+    handler = app.exception_handlers[RequestValidationError]
+    assert inspect.iscoroutinefunction(handler)
+    request = MagicMock(spec=Request)
+    errors = [
+        {
+            "loc": ("body", "weight_g"),
+            "msg": "Input should be finite",
+            "type": "finite_number",
+            "input": float("inf"),
+        }
+    ]
+
+    response = await handler(request, RequestValidationError(errors))
+    assert response.status_code == 422
+    assert json.loads(response.body) == {
+        "detail": [errors[0] | {"loc": ["body", "weight_g"], "input": "inf"}],
+    }
+    fallback = await handler(request, ValueError("not a request validation error"))
+    assert json.loads(fallback.body) == {"detail": []}
+
+
+async def test_registered_internal_validation_error_is_a_500() -> None:
+    """An invalid backend model is a server error, not a request error."""
+    app = FastAPI()
+    register_exception_handlers(app)
+    assert app.exception_handlers[RequiredServiceUnavailableError] is not None
+    handler = app.exception_handlers[ValidationError]
+    assert inspect.iscoroutinefunction(handler)
+    request = MagicMock(spec=Request)
+    request.state.request_id = "req-500"
+    response = await handler(request, ValidationError.from_exception_data("Model", []))
+    assert response.status_code == 500
