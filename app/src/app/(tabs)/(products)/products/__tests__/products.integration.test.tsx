@@ -352,6 +352,7 @@ describe('Products screen', () => {
     await renderProducts();
     expect(await screen.findByLabelText('Clear Tablet computer filter')).toBeOnTheScreen();
     expect(screen.queryByText(FILTER_SUMMARY_PATTERN)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Filters, 7 active'));
     expect(
       screen.getByText(
@@ -360,8 +361,7 @@ describe('Products screen', () => {
     ).toBeOnTheScreen();
     expect(screen.queryByLabelText('Clear Tablet computer filter')).toBeNull();
 
-    // The toolbar's button; the empty list below has its own.
-    await fireEvent.press(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
     expect(mockSetParams.mock.calls).toStrictEqual([
       [
         {
@@ -432,6 +432,16 @@ describe('Products screen', () => {
 
     await fireEvent.changeText(screen.getByPlaceholderText('Search products'), 'xyz');
     expect(screen.getByText('No products match your search.')).toBeOnTheScreen();
+  });
+
+  it('explains that Mine narrows an empty search', async () => {
+    mockUseAuth.mockReturnValue({ user: mockUser() });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ q: 'sander', filterMode: 'mine' });
+    await renderProducts();
+    expect(
+      await screen.findByText('No products match this search and these filters.'),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeOnTheScreen();
   });
 
   it('asks for a second character instead of reporting no matches', async () => {

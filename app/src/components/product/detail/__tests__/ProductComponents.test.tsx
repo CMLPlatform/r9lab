@@ -145,6 +145,7 @@ describe('ProductComponents', () => {
       expect(screen.getByText('Find direct components')).toBeOnTheScreen();
       const finder = screen.getByLabelText('Find direct components');
       await fireEvent.changeText(finder, term);
+      expect(screen.getByText('1 direct component matches')).toBeOnTheScreen();
       expect(screen.getByText('Part 9')).toBeOnTheScreen();
       expect(screen.queryByText('Part 1')).toBeNull();
       expect(screen.queryByText(SHOW_MORE_PATTERN)).toBeNull();

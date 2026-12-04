@@ -31,8 +31,10 @@ const FIND_LABEL = 'Find direct components';
 function ComponentFinder({
   query,
   setQuery,
+  count,
 }: {
   query: string;
+  count?: number;
   setQuery: (value: string) => void;
 }) {
   const inputRef = useRef<TextInput>(null);
@@ -53,6 +55,17 @@ function ComponentFinder({
         value={query}
         onChangeText={changeQuery}
       />
+      <View role="status" accessibilityLiveRegion="polite">
+        {count !== undefined ? (
+          <AppText variant="caption" className="mb-1 text-muted-foreground">
+            {count === 0
+              ? 'No direct components match'
+              : count === 1
+                ? '1 direct component matches'
+                : `${count} direct components match`}
+          </AppText>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -139,11 +152,8 @@ export default function ProductComponents({ product, editMode, canEdit }: Props)
       {typeof product.id === 'number' && components.length > 0 ? (
         <WeightTotal productId={product.id} />
       ) : null}
-      {showSearch ? <ComponentFinder query={query} setQuery={setQuery} /> : null}
-      {matches?.size === 0 ? (
-        <AppText variant="caption" className="text-muted-foreground" aria-live="polite">
-          No direct components match
-        </AppText>
+      {showSearch ? (
+        <ComponentFinder query={query} setQuery={setQuery} count={matches?.size} />
       ) : null}
       <LayoutAnimationConfig skipEntering skipExiting>
         {/* A list on the web too, so a screen reader says how many rows there are. */}

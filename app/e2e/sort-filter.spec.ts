@@ -392,5 +392,14 @@ test.describe('Has components and Complete records filters', () => {
     await expect(page.getByText('iPhone 12', { exact: true }).first()).toBeVisible({
       timeout: 20_000,
     });
+
+    const toggle = page.getByRole('button', { name: /^Filters/u });
+    const clear = page.getByRole('button', { name: 'Clear filters', exact: true });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await clear.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).not.toHaveURL(BRANDS_URL_PATTERN);
+    await expect(clear).toHaveCount(0);
+    await expect(toggle).toBeFocused();
   });
 });

@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { Card } from '@/components/base/Card';
 import { FADE_ENTER } from '@/components/base/motion';
@@ -48,7 +47,6 @@ type ProductsListContentProps = {
   isAuthenticated: boolean;
   /** The fetch failed: the error banner speaks, so the empty copy would contradict it. */
   hasError: boolean;
-  onClearFilters: () => void;
   onScroll: FlatListProps<Product>['onScroll'];
   onRefresh: () => Promise<unknown>;
   onFetchNextPage: () => void;
@@ -103,13 +101,14 @@ export function ProductsListContent({
   isFiltered,
   isAuthenticated,
   hasError,
-  onClearFilters,
   onScroll,
   onRefresh,
   onFetchNextPage,
 }: ProductsListContentProps) {
   const theme = useAppTheme();
   const showOwner = filterMode === 'all';
+  const term = searchQuery.trim();
+  const narrowed = isFiltered || (isAuthenticated && filterMode === 'mine' && term.length > 0);
   const listBottomInset = useProductsListBottomInset();
 
   // Own the spinner state: RefreshControl.refreshing must reflect only a
@@ -193,22 +192,18 @@ export function ProductsListContent({
         contentContainerStyle={{ paddingBottom: listBottomInset, flexGrow: 1 }}
         ListFooterComponent={listFooter}
         ListEmptyComponent={
-          hasError ? null : searchQuery.trim() || isFiltered ? (
+          hasError ? null : term || narrowed ? (
             <View className="items-center gap-3 p-6" testID="products-empty-state">
               <AppText accessibilityLiveRegion="polite" className="text-center">
-                {searchQuery.trim().length === 1
+                {term.length === 1
                   ? `Type at least ${MIN_SEARCH_LENGTH} characters to search.`
-                  : searchQuery.trim()
-                    ? isFiltered
+                  : term
+                    ? narrowed
                       ? 'No products match this search and these filters.'
                       : 'No products match your search.'
                     : 'No products match these filters.'}
               </AppText>
-              {isFiltered ? (
-                <AppButton variant="outline" onPress={onClearFilters}>
-                  Clear filters
-                </AppButton>
-              ) : searchQuery.trim().length >= MIN_SEARCH_LENGTH ? (
+              {!narrowed && term.length >= MIN_SEARCH_LENGTH ? (
                 <AppText className="text-center" style={styles.emptyStateText}>
                   Try a brand or model number.
                 </AppText>

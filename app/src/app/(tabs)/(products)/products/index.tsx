@@ -8,6 +8,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { PageContainer } from '@/components/base/PageContainer';
 import { ScreenTitle } from '@/components/base/ScreenTitle';
@@ -63,7 +64,7 @@ export default function Products() {
   const handleRetry = useCallback(() => list.refetch(), [list]);
   const clearFilters = filters.clearFilters;
   const handleClearFilters = useCallback(() => {
-    // Both clear buttons disappear after the URL updates.
+    // The clear button disappears after the URL updates.
     const toggle = filtersRef.current;
     if (toggle) {
       if (Platform.OS === 'web') toggle.focus();
@@ -154,12 +155,23 @@ export default function Products() {
             />
           ) : null}
 
-          {filters.expanded && list.total > 0 ? (
-            <View className="flex-row items-center gap-3">
-              <ExportMenu label="Export results" query={list.exportQuery} />
-              <AppText variant="caption" className="flex-1 text-muted-foreground">
-                Includes matching products and their components, not just this page.
-              </AppText>
+          {filters.expanded && (list.total > 0 || filters.summary) ? (
+            <View className="gap-1">
+              <View className="flex-row flex-wrap items-center gap-2">
+                {list.total > 0 ? (
+                  <ExportMenu label="Export results" query={list.exportQuery} />
+                ) : null}
+                {filters.summary ? (
+                  <AppButton variant="ghost" onPress={handleClearFilters}>
+                    Clear filters
+                  </AppButton>
+                ) : null}
+              </View>
+              {list.total > 0 ? (
+                <AppText variant="caption" className="text-muted-foreground">
+                  Includes matching products and their components, not just this page.
+                </AppText>
+              ) : null}
             </View>
           ) : null}
 
@@ -186,7 +198,6 @@ export default function Products() {
             }
             isAuthenticated={screen.isAuthenticated}
             hasError={Boolean(list.error)}
-            onClearFilters={handleClearFilters}
             onScroll={list.onScroll}
             onRefresh={handleRetry}
             onFetchNextPage={list.fetchNextPage}

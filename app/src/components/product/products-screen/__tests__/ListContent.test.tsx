@@ -27,7 +27,6 @@ function renderList({
   numColumns = 1,
   isFiltered = false,
   searchQuery = '',
-  onClearFilters = jest.fn(),
   hasError = false,
 }: {
   isFetchingNextPage?: boolean;
@@ -40,7 +39,6 @@ function renderList({
   numColumns?: number;
   isFiltered?: boolean;
   searchQuery?: string;
-  onClearFilters?: () => void;
   hasError?: boolean;
 } = {}) {
   return renderWithProviders(
@@ -54,7 +52,6 @@ function renderList({
       total={total}
       hasNextPage={hasNextPage}
       searchQuery={searchQuery}
-      onClearFilters={onClearFilters}
       isFiltered={isFiltered}
       isAuthenticated
       hasError={hasError}
@@ -106,24 +103,19 @@ describe('ProductsListContent empty state with filters', () => {
     expect(screen.queryByText('No products yet. Tap the ', { exact: false })).toBeNull();
   });
 
-  it('distinguishes a combined empty result and offers to clear only filters', async () => {
-    const onClearFilters = jest.fn();
+  it('distinguishes a combined empty result', async () => {
     await renderList({
       products: [],
       total: 0,
       searchQuery: 'VX430',
       isFiltered: true,
-      onClearFilters,
     });
     expect(screen.getByText('No products match this search and these filters.')).toBeOnTheScreen();
-    fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
   it('suggests a brand or model when search alone has no results', async () => {
     await renderList({ products: [], total: 0, searchQuery: 'VX430' });
     expect(screen.getByText('Try a brand or model number.')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 });
 

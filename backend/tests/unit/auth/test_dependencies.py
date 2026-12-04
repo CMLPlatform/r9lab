@@ -5,11 +5,17 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi_users.exceptions import InvalidID, UserNotExists
 from httpx import ASGITransport, AsyncClient
 
-from app.api.auth.dependencies import current_active_superuser, current_lab_user, get_user_or_404
+from app.api.auth.dependencies import (
+    ViewerChangedError,
+    current_active_superuser,
+    current_lab_user,
+    get_user_or_404,
+    verified_viewer,
+)
 from app.api.auth.roles import UserRole
 from app.api.auth.services.user_database import UserDatabaseAsync
 from app.api.auth.services.user_manager import get_user_db
@@ -59,6 +65,24 @@ async def test_current_lab_user_rejects_contributor() -> None:
         await current_lab_user(user)
 
     assert exc_info.value.http_status_code == status.HTTP_403_FORBIDDEN
+
+
+@pytest.mark.parametrize("include_precondition", [False, True])
+async def test_verified_viewer_accepts_the_current_session(*, include_precondition: bool) -> None:
+    """Live requests and queued writes for this account keep the authenticated user."""
+    user = MagicMock(id=uuid4())
+    headers = [(b"x-expected-viewer", str(user.id).encode())] if include_precondition else []
+    request = Request({"type": "http", "headers": headers})
+    assert await verified_viewer(request, user) is user
+
+
+async def test_verified_viewer_explains_why_a_queued_save_was_rejected() -> None:
+    """A queued write for another account gets the retry explanation."""
+    user = MagicMock(id=uuid4())
+    request = Request({"type": "http", "headers": [(b"x-expected-viewer", str(uuid4()).encode())]})
+    with pytest.raises(ViewerChangedError) as error:
+        await verified_viewer(request, user)
+    assert error.value.message == "This save belongs to a different account."
 
 
 class TestGetUserOr404:
