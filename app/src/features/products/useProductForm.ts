@@ -112,12 +112,17 @@ function buildValidationResult(
   formState: ReturnType<typeof useForm<ProductFormValues>>['formState'],
 ) {
   const { errors } = formState;
-  const firstErrorField = Object.keys(FIELD_SECTION).find((field) => field in errors);
+  const amountMassError = errors.amountInParent?.type === 'mass';
+  const firstErrorField = Object.keys(FIELD_SECTION).find(
+    (field) => field in errors && !(amountMassError && field === 'amountInParent'),
+  );
+  const firstSection = firstErrorField ? FIELD_SECTION[firstErrorField] : undefined;
   return {
     isValid: formState.isValid,
     error: getFirstFormError(errors),
     errorCount: Object.keys(errors).length,
-    firstErrorSection: firstErrorField ? FIELD_SECTION[firstErrorField] : undefined,
+    // The amount field is in Overview, but the mass finding and confirmation are under Weight.
+    firstErrorSection: amountMassError && firstSection !== 'overview' ? 'properties' : firstSection,
   };
 }
 

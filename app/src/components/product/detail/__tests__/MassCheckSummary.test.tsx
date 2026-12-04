@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { screen } from '@testing-library/react-native';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
 import { MassCheckSummary } from '@/components/product/detail/MassCheckSummary';
 import { API_URL } from '@/config';
@@ -25,7 +26,7 @@ const respond = (check: ApiMassCheck) =>
   server.use(http.get(`${API_URL}/products/10/mass-check`, () => HttpResponse.json(check)));
 
 // The severity leads the line, so the finding's message is matched as its tail.
-const IMPOSSIBLE_LINE = /^Impossible: 1,200 g is more than its parent/;
+const IMPOSSIBLE_LINE = /^Impossible: Base: 1,200 g is more than its parent/;
 
 describe('MassCheckSummary', () => {
   it('gives the recorded mass, the parts sum and the gap, then the failing checks', async () => {
@@ -49,7 +50,82 @@ describe('MassCheckSummary', () => {
     expect(screen.getByText('1 note on names, materials or missing weights.')).toBeOnTheScreen();
   });
 
-  it('says so when nothing contradicts', async () => {
+  it('does not imply a comparison when no component weights were recorded', async () => {
+    respond({
+      product_id: 10,
+      recorded_g: 500,
+      parts_g: 0,
+      parts_missing: 2,
+      gap_g: 500,
+      findings: [],
+    });
+    await renderWithProviders(<MassCheckSummary productId={10} />);
+
+    expect(
+      await screen.findByText('Recorded 500 g. No part weights were recorded.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText('No issues found in the weights checked.')).toBeNull();
+  });
+
+  it('reports the weighed subtotal without treating the difference as missing mass', async () => {
+    respond({
+      product_id: 10,
+      recorded_g: 500,
+      parts_g: 120,
+      parts_missing: 1,
+      gap_g: 380,
+      findings: [],
+    });
+    await renderWithProviders(<MassCheckSummary productId={10} />);
+
+    expect(
+      await screen.findByText(
+        'Recorded 500 g. Weighed parts add up to 120 g. 1 part has no weight.',
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it('reports an offline pause and checks the weights after reconnecting', async () => {
+    onlineManager.setOnline(false);
+    try {
+      respond({
+        product_id: 10,
+        recorded_g: 500,
+        parts_g: 500,
+        parts_missing: 0,
+        gap_g: 0,
+        findings: [],
+      });
+      await renderWithProviders(<MassCheckSummary productId={10} />);
+
+      expect(screen.getByText('Mass check will run when you’re back online.')).toBeOnTheScreen();
+      await act(async () => onlineManager.setOnline(true));
+      expect(await screen.findByText('No issues found in the weights checked.')).toBeOnTheScreen();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('offers a retry when the report cannot load', async () => {
+    server.use(
+      http.get(`${API_URL}/products/10/mass-check`, () => new HttpResponse(null, { status: 503 })),
+    );
+    await renderWithProviders(<MassCheckSummary productId={10} />);
+
+    const retry = await screen.findByRole('button', { name: 'Retry mass check' });
+    respond({
+      product_id: 10,
+      recorded_g: 500,
+      parts_g: 500,
+      parts_missing: 0,
+      gap_g: 0,
+      findings: [],
+    });
+    await fireEvent.press(retry);
+    expect(await screen.findByText('No issues found in the weights checked.')).toBeOnTheScreen();
+  });
+
+  it('says so when measured parts and a recorded weight were checked', async () => {
     respond({
       product_id: 10,
       recorded_g: 500,
@@ -60,8 +136,6 @@ describe('MassCheckSummary', () => {
     });
     await renderWithProviders(<MassCheckSummary productId={10} />);
 
-    expect(
-      await screen.findByText('No weight in this product contradicts another.'),
-    ).toBeOnTheScreen();
+    expect(await screen.findByText('No issues found in the weights checked.')).toBeOnTheScreen();
   });
 });

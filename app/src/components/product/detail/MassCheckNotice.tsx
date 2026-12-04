@@ -31,6 +31,9 @@ export function MassCheckNotice({
   const theme = useAppTheme();
   if (findings.length === 0) return null;
   const hasError = findings.some((finding) => finding.severity === 'error');
+  const confirmLabel = findings.some((finding) => finding.field === 'amountInParent')
+    ? 'The weight and amount are right'
+    : 'This weight is right';
   const color = hasError && !confirmed ? theme.colors.error : theme.colors.mutedForeground;
 
   return (
@@ -53,7 +56,9 @@ export function MassCheckNotice({
           </View>
           <AppText variant="caption" className="flex-1">
             <AppText variant="caption" className="font-semibold">
-              {LEAD[finding.severity]}{' '}
+              {finding.severity === 'error' && finding.field === 'amountInParent'
+                ? 'Check the amount or weight.'
+                : LEAD[finding.severity]}{' '}
             </AppText>
             {finding.message}
             {finding.suggestedG === undefined
@@ -64,15 +69,13 @@ export function MassCheckNotice({
       ))}
       {onConfirm ? (
         <View className="min-h-11 flex-row items-center justify-between gap-3">
-          <AppText variant="caption" nativeID="mass-check-confirm-label" className="flex-1">
-            {hasError
-              ? 'I checked: this weight is right. Saves it and keeps a note that it was checked.'
-              : 'I checked: this weight is right.'}
+          <AppText variant="caption" className="flex-1">
+            {confirmLabel}. {hasError ? 'Saves the entry and marks it as checked.' : ''}
           </AppText>
           <Switch
             checked={confirmed}
             onCheckedChange={onConfirm}
-            accessibilityLabel="This weight is right"
+            accessibilityLabel={confirmLabel}
             accessibilityHint="Records that you checked this weight against the mass checks"
           />
         </View>

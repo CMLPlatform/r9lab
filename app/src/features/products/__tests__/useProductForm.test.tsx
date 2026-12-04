@@ -286,6 +286,7 @@ describe('useProductForm', () => {
       expect(result.current.product.amountInParent).toBe(4);
       expect(result.current.product.weightConfirmed).toBe(false);
       expect(result.current.validationResult.error).toContain('Check the amount or the weight');
+      expect(result.current.validationResult.firstErrorSection).toBe('properties');
 
       result.current.amountFlushRef.current = () => 3;
       await act(async () => {

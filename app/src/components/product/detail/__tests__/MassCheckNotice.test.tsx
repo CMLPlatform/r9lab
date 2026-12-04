@@ -33,6 +33,23 @@ describe('MassCheckNotice', () => {
     expect(onConfirm).toHaveBeenCalledWith(true);
   });
 
+  it('asks the contributor to confirm both values for an amount finding', async () => {
+    const onConfirm = jest.fn();
+    const amountFinding: InlineMassFinding = {
+      rule: 'amount_exceeds_parent',
+      field: 'amountInParent',
+      severity: 'error',
+      message: '4 × 30 g is 120 g, more than Otter desk fan (100 g).',
+    };
+    await renderWithProviders(
+      <MassCheckNotice findings={[amountFinding]} confirmed={false} onConfirm={onConfirm} />,
+    );
+
+    expect(screen.getByText('Check the amount or weight.', { exact: false })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText('The weight and amount are right'));
+    expect(onConfirm).toHaveBeenCalledWith(true);
+  });
+
   it('shows no switch outside edit mode', async () => {
     await renderWithProviders(<MassCheckNotice findings={[heavier]} confirmed={false} />);
     expect(screen.queryByLabelText('This weight is right')).toBeNull();
