@@ -4,8 +4,10 @@ import { useRouter } from 'expo-router';
 import { HttpResponse, http } from 'msw';
 import ProductComponents from '@/components/product/detail/ProductComponents';
 import { API_URL } from '@/config';
+import { AuthContext } from '@/context/auth';
+import { getBaseProduct } from '@/services/api/products';
 import { saveProduct } from '@/services/api/saving';
-import { baseProduct, renderWithProviders, server } from '@/test-utils/index';
+import { baseProduct, mockUser, renderWithProviders, server } from '@/test-utils/index';
 import type { Product } from '@/types/Product';
 
 const SHOW_MORE_PATTERN = /Show \d+ more/;
@@ -116,6 +118,104 @@ describe('ProductComponents', () => {
       expect(screen.getByText('Component 8')).toBeOnTheScreen();
     });
     expect(screen.queryByText(SHOW_MORE_PATTERN)).toBeNull();
+    expect(screen.queryByLabelText('Find direct components')).toBeNull();
+  });
+
+  it.each([
+    { expanded: false, term: 'pArT 9' },
+    { expanded: true, term: '  pArT 9  ' },
+  ])(
+    'restores the component list after searching for "$term" (expanded: $expanded)',
+    async ({ expanded, term }) => {
+      const components: Product[] = Array.from({ length: 9 }, (_, index) => ({
+        ...baseProduct,
+        id: index + 2,
+        role: 'component',
+        name: `Part ${index + 1}`,
+        productTypeName: index === 8 ? 'Bearing' : undefined,
+        components: index === 8 ? [{ ...baseProduct, id: 21, name: 'Steel ball' }] : undefined,
+      }));
+      const product = { ...baseProduct, components };
+      const view = (editMode: boolean) => (
+        <ProductComponents product={product} editMode={editMode} canEdit />
+      );
+      await renderWithProviders(view(false), { withDialog: true });
+
+      if (expanded) await fireEvent.press(screen.getByText('Show 4 more components'));
+      expect(screen.getByText('Find direct components')).toBeOnTheScreen();
+      const finder = screen.getByLabelText('Find direct components');
+      await fireEvent.changeText(finder, term);
+      expect(screen.getByText('1 direct component matches')).toBeOnTheScreen();
+      expect(screen.getByText('Part 9')).toBeOnTheScreen();
+      expect(screen.queryByText('Part 1')).toBeNull();
+      expect(screen.queryByText(SHOW_MORE_PATTERN)).toBeNull();
+      expect(screen.queryByText('Show fewer components')).toBeNull();
+
+      await fireEvent.changeText(finder, 'Steel ball');
+      expect(screen.getByText('No direct components match')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('button', { name: 'Clear search' }));
+      expect(screen.queryByText('No direct components match')).toBeNull();
+      expect(screen.getByText('Part 1')).toBeOnTheScreen();
+      if (expanded) expect(screen.getByText('Part 9')).toBeOnTheScreen();
+      else expect(screen.queryByText('Part 9')).toBeNull();
+
+      await fireEvent.changeText(finder, 'Part 9');
+      await screen.rerender(view(true));
+      expect(screen.queryByLabelText('Find direct components')).toBeNull();
+      expect(screen.getByLabelText('Duplicate Part 1')).toBeOnTheScreen();
+    },
+  );
+
+  it('searches names regardless of cached types and restores the open branch without other requests', async () => {
+    const components = Array.from({ length: 9 }, (_, i) => ({
+      id: i + 2,
+      parent_id: 1,
+      amount_in_parent: 1,
+      name: i === 0 ? 'Motor' : `Part ${i + 1}`,
+    }));
+    const reads: string[] = [];
+    let finishRead = () => {};
+    const gate = new Promise<void>((resolve) => {
+      finishRead = resolve;
+    });
+    server.use(
+      http.get(`${API_URL}/products/1`, () =>
+        HttpResponse.json({ id: 1, name: 'Fan', components }),
+      ),
+      http.get(`${API_URL}/components/:id`, async ({ params }) => {
+        reads.push(String(params.id));
+        await gate;
+        return HttpResponse.json({
+          ...components[0],
+          product_type: { id: 7, name: 'Drive unit' },
+          components: [{ id: 21, parent_id: 2, amount_in_parent: 1, name: 'Rotor' }],
+        });
+      }),
+    );
+    const product = await getBaseProduct(1);
+    await renderWithProviders(
+      <ProductComponents product={product} editMode={false} canEdit={false} />,
+      {
+        withDialog: true,
+      },
+    );
+    const finder = screen.getByPlaceholderText('Component name');
+    await fireEvent.press(screen.getByLabelText('Show components of Motor'));
+    finishRead();
+    expect(await screen.findByText('Rotor')).toBeOnTheScreen();
+    await fireEvent.changeText(finder, 'drive');
+    expect(screen.getByText('No direct components match')).toBeOnTheScreen();
+    expect(screen.queryByText('Motor')).toBeNull();
+    await fireEvent.changeText(finder, 'Motor');
+    expect(await screen.findByText('Rotor')).toBeOnTheScreen();
+    await fireEvent.changeText(finder, 'Part 9');
+    expect(screen.getByText('Part 9')).toBeOnTheScreen();
+    expect(screen.queryByText('Motor')).toBeNull();
+    expect(screen.queryByText('Rotor')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Clear search'));
+    expect(screen.getByLabelText('Hide components of Motor')).toBeOnTheScreen();
+    expect(screen.getByText('Rotor')).toBeOnTheScreen();
+    expect(reads).toEqual(['2']);
   });
 
   it('shows only the first five components by default past eight and can expand the rest', async () => {
@@ -285,6 +385,7 @@ describe('ProductComponents', () => {
   });
 
   it('duplicates a component row in edit mode, copying the spec fields only', async () => {
+    const user = mockUser();
     const componentProduct: Product = {
       ...baseProduct,
       id: 7,
@@ -302,11 +403,13 @@ describe('ProductComponents', () => {
     };
 
     await renderWithProviders(
-      <ProductComponents
-        product={{ ...baseProduct, components: [componentProduct] }}
-        editMode={true}
-        canEdit
-      />,
+      <AuthContext.Provider value={{ user, isLoading: false, refetch: async () => user }}>
+        <ProductComponents
+          product={{ ...baseProduct, components: [componentProduct] }}
+          editMode={true}
+          canEdit
+        />
+      </AuthContext.Provider>,
       { withDialog: true },
     );
 

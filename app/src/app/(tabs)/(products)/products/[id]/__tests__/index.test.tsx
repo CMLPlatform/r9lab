@@ -12,6 +12,7 @@ const mockedNewProduct = jest.mocked(newProduct);
 const mockUseAuth = jest.fn();
 
 jest.mock('@/context/auth', () => ({
+  ...jest.requireActual<typeof import('@/context/auth')>('@/context/auth'),
   useAuth: () => mockUseAuth(),
 }));
 

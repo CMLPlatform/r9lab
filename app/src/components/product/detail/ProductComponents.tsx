@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { type TextInput, View } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { DisclosureRow } from '@/components/base/DisclosureRow';
 import { useDialog } from '@/components/base/dialogContext';
 import { FADE_ENTER, FADE_EXIT, ROW_MOVE } from '@/components/base/motion';
+import { Searchbar } from '@/components/base/Searchbar';
 import { totalComponentWeight } from '@/features/products/componentWeight';
 import { componentTreeQueryOptions, useSaveProductMutation } from '@/features/products/queries';
 import { newProduct } from '@/services/api/products';
@@ -25,10 +26,54 @@ interface Props {
 const VISIBLE_WHEN_COLLAPSED = 5;
 /** Lists up to this many rows in full; beyond it, the first five plus a disclosure. */
 const COLLAPSE_ABOVE = 8;
+const FIND_LABEL = 'Find direct components';
+
+function ComponentFinder({
+  query,
+  setQuery,
+  count,
+}: {
+  query: string;
+  count?: number;
+  setQuery: (value: string) => void;
+}) {
+  const inputRef = useRef<TextInput>(null);
+  const changeQuery = useCallback(
+    (text: string) => {
+      setQuery(text);
+      if (!text) inputRef.current?.focus();
+    },
+    [setQuery],
+  );
+  return (
+    <View className="mb-2 gap-1">
+      <AppText variant="label">{FIND_LABEL}</AppText>
+      <Searchbar
+        ref={inputRef}
+        accessibilityLabel={FIND_LABEL}
+        placeholder="Component name"
+        value={query}
+        onChangeText={changeQuery}
+      />
+      <View role="status" accessibilityLiveRegion="polite">
+        {count !== undefined ? (
+          <AppText variant="caption" className="mb-1 text-muted-foreground">
+            {count === 0
+              ? 'No direct components match'
+              : count === 1
+                ? '1 direct component matches'
+                : `${count} direct components match`}
+          </AppText>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
 export default function ProductComponents({ product, editMode, canEdit }: Props) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState('');
   const components = product.components ?? [];
   const label = entityLabel(product);
   const toggleExpanded = useCallback(() => setExpanded((current) => !current), []);
@@ -87,9 +132,17 @@ export default function ProductComponents({ product, editMode, canEdit }: Props)
   // Collapse only when it hides more than a couple of rows: a "Show 1 more"
   // link costs a tap to save one row.
   const collapsible = components.length > COLLAPSE_ABOVE;
-  const visibleComponents =
-    expanded || !collapsible ? components : components.slice(0, VISIBLE_WHEN_COLLAPSED);
-  const hiddenCount = Math.max(0, components.length - visibleComponents.length);
+  const showSearch = collapsible && !editMode;
+  const term = showSearch ? query.trim().toLowerCase() : '';
+  const unfilteredCount = collapsible && !expanded ? VISIBLE_WHEN_COLLAPSED : components.length;
+  const matches = term
+    ? new Set(components.filter((component) => component.name.toLowerCase().includes(term)))
+    : undefined;
+  // Keep the unfiltered rows mounted, including any open disclosures inside them.
+  const rows = components.filter(
+    (component, index) => index < unfilteredCount || matches?.has(component),
+  );
+  const hiddenCount = components.length - unfilteredCount;
 
   return (
     <View>
@@ -99,16 +152,20 @@ export default function ProductComponents({ product, editMode, canEdit }: Props)
       {typeof product.id === 'number' && components.length > 0 ? (
         <WeightTotal productId={product.id} />
       ) : null}
+      {showSearch ? (
+        <ComponentFinder query={query} setQuery={setQuery} count={matches?.size} />
+      ) : null}
       <LayoutAnimationConfig skipEntering skipExiting>
         {/* A list on the web too, so a screen reader says how many rows there are. */}
         <View role="list">
-          {visibleComponents.map((component) => (
+          {rows.map((component) => (
             // Always the same wrapper, so a row keeps its identity (and its expanded
             // state) when "Show more" changes which rows are past the fold. Rows
             // added or revealed fade in; the rest slide to make room.
             <Animated.View
               key={component.id}
               role="listitem"
+              style={matches && !matches.has(component) ? { display: 'none' } : undefined}
               entering={FADE_ENTER}
               exiting={FADE_EXIT}
               layout={ROW_MOVE}
@@ -122,7 +179,7 @@ export default function ProductComponents({ product, editMode, canEdit }: Props)
           ))}
         </View>
       </LayoutAnimationConfig>
-      {collapsible && (
+      {collapsible && !term && (
         <DisclosureRow
           label={
             expanded

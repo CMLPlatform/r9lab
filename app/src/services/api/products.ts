@@ -22,6 +22,7 @@ import { apiFetch } from './client';
 import { throwFromResponse } from './errors';
 import { resolveApiMediaUrl, resolveApiMediaUrlMap } from './media';
 import { productTypeLabel } from './productTypes';
+import { fetchWithTimeout } from './request';
 
 const baseUrl = API_URL;
 
@@ -232,8 +233,7 @@ export async function getComponentTree(id: number): Promise<Product[] | null> {
 // The history list shows one page; older edits are rare enough not to page through.
 export const REVISIONS_PAGE_SIZE = 50;
 
-/** The newest recorded edits of a product or component, with the API's editor redaction. */
-/** The edit history; `signedIn` sends the session, so an owner or admin gets the values too. */
+/** The newest product or component edits visible to the current viewer. */
 export async function getRevisions(
   id: number,
   role: Product['role'],
@@ -243,7 +243,9 @@ export async function getRevisions(
     `${baseUrl}/${role === 'component' ? 'components' : 'products'}/${id}/revisions`,
   );
   url.searchParams.set('size', String(REVISIONS_PAGE_SIZE));
-  const response = await (signedIn ? fetchWithAuth : apiFetch)(url, { method: 'GET' });
+  const response = signedIn
+    ? await fetchWithAuth(url, { method: 'GET' })
+    : await fetchWithTimeout(url, { method: 'GET', credentials: 'omit' });
   if (!response.ok) await throwFromResponse(response, "Couldn't load the edit history. Try again.");
   return (await response.json()) as ApiPaginatedRevisions;
 }

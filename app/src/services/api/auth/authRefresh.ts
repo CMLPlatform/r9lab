@@ -14,6 +14,7 @@ import {
   persistStoredRefreshToken,
   setWebSessionFlag,
 } from './authSession';
+import { announceWebSessionChange } from './webSessionChanges';
 
 export async function persistAccessToken(nextToken: string): Promise<void> {
   authRuntime.token = nextToken;
@@ -26,7 +27,7 @@ export async function persistRefreshToken(nextToken: string): Promise<void> {
   await persistStoredRefreshToken(nextToken);
 }
 
-export async function clearCachedAuthState(): Promise<void> {
+export async function clearCachedAuthState(notifyOtherTabs = false): Promise<void> {
   authRuntime.token = undefined;
   authRuntime.user = undefined;
   authRuntime.getUserPromise = null;
@@ -34,6 +35,7 @@ export async function clearCachedAuthState(): Promise<void> {
   authRuntime.explicitlyLoggedOut = true;
   await Promise.all([clearStoredAccessToken(), clearStoredRefreshToken()]);
   setWebSessionFlag(false);
+  if (notifyOtherTabs) announceWebSessionChange(false);
 }
 
 export async function getToken(): Promise<string | undefined> {
@@ -79,6 +81,7 @@ export async function refreshAuthToken(): Promise<boolean> {
         credentials: 'include',
       });
 
+      if (authRuntime.authGeneration !== capturedGeneration) return false;
       if (!response.ok) {
         // Only an explicit rejection ends the session; a transient failure
         // (5xx during a deploy, proxy hiccup) must not destroy valid tokens.
@@ -88,10 +91,6 @@ export async function refreshAuthToken(): Promise<boolean> {
         }
         return false;
       }
-
-      // A logout that landed while this refresh was in flight bumps the
-      // generation; don't resurrect the session by re-persisting a token.
-      if (authRuntime.authGeneration !== capturedGeneration) return false;
 
       if (web) {
         setWebSessionFlag(true);
@@ -124,11 +123,17 @@ export async function refreshAuthToken(): Promise<boolean> {
 
 export async function fetchWithAuth(
   url: URL | string,
-  options: TimedRequestInit = {},
+  {
+    rejectUnavailableRefresh,
+    ...options
+  }: TimedRequestInit & {
+    rejectUnavailableRefresh?: boolean;
+  } = {},
 ): Promise<Response> {
   const headers: Record<string, string> = { ...(options.headers as Record<string, string>) };
   headers['X-Request-ID'] ||= createRequestId();
 
+  const generation = authRuntime.authGeneration;
   const authToken = await getToken();
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
@@ -141,10 +146,14 @@ export async function fetchWithAuth(
 
   let response = await makeRequest();
 
+  if (generation !== authRuntime.authGeneration) return response;
   if (response.status === 401 && !authRuntime.explicitlyLoggedOut) {
+    const hadSession = !isWeb() || hasWebSessionFlag();
     const refreshed = await refreshAuthToken();
+    if (generation !== authRuntime.authGeneration) return response;
     if (refreshed) {
       const newToken = await getToken();
+      if (generation !== authRuntime.authGeneration) return response;
       if (newToken) headers.Authorization = `Bearer ${newToken}`;
       response = await makeRequest();
       // refreshAuthToken mutates explicitlyLoggedOut as a side effect.
@@ -152,6 +161,9 @@ export async function fetchWithAuth(
       // Refresh was rejected (or there was no session); drop stored state.
       // A transient refresh failure leaves tokens intact for the next attempt.
       await clearCachedAuthState();
+    } else if (rejectUnavailableRefresh && hadSession) {
+      // Session checks must not mistake the original expired access token for a rejected session.
+      throw new Error('Could not refresh the session. Try again.');
     }
   }
 

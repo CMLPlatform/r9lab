@@ -42,6 +42,7 @@ export function ComponentRow({ component, enabled, onDuplicate }: Props) {
     enabled: expanded && wasUnknown && typeof component.id === 'number',
   });
   const children = component.components ?? query.data?.components;
+  const typeName = component.productTypeName ?? query.data?.productTypeName;
   const childCount = children?.length ?? 0;
   // A fetch we triggered resolved to zero children, distinct from a payload
   // that already told us the count was zero (which never shows a chevron).
@@ -108,9 +109,9 @@ export function ComponentRow({ component, enabled, onDuplicate }: Props) {
             <AppText variant="body" className="font-medium">
               {displayName}
             </AppText>
-            {component.productTypeName ? (
+            {typeName ? (
               <AppText variant="caption" className="text-muted-foreground">
-                {component.productTypeName}
+                {typeName}
               </AppText>
             ) : null}
           </View>

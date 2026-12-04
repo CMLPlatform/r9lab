@@ -215,6 +215,27 @@ describe('Saving API Service', () => {
       );
       expect(videoPosts).toHaveLength(1);
     });
+
+    it('sends the original account with the entity write and every media request', async () => {
+      const image = { url: 'data:image/png;base64,ZW1wdHk=', description: '' };
+      const video = { url: 'https://youtube.com/watch?v=1', description: '', title: 'Video' };
+      mockFetchOk({ id: 99 });
+      mockFetchOk();
+      mockFetchOk();
+
+      await saveProduct(
+        { ...baseProduct, images: [image], videos: [video] },
+        [],
+        [],
+        'create',
+        '1',
+      );
+
+      expect(mockFetchWithAuth).toHaveBeenCalledTimes(3);
+      for (const [, request] of mockFetchWithAuth.mock.calls) {
+        expect(request?.headers).toHaveProperty('X-Expected-Viewer', '1');
+      }
+    });
   });
 
   // ─── saveProduct (existing) ──────────────────────────────
