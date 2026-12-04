@@ -44,7 +44,7 @@ function SourceLine({ source, credit }: { source: Source; credit: string }) {
 function CountList({ title, items }: { title: string; items: OpenRepairBlock['top_barriers'] }) {
   if (items.length === 0) return null;
   return (
-    <View className="gap-1">
+    <View className="w-full max-w-prose gap-1">
       <AppText variant="label" {...heading(4)}>
         {title}
       </AppText>
@@ -55,8 +55,10 @@ function CountList({ title, items }: { title: string; items: OpenRepairBlock['to
             role="listitem"
             className="flex-row items-baseline justify-between gap-4 border-b border-border py-1"
           >
-            <AppText className="shrink">{item.label}</AppText>
-            <AppText variant="data">{count.format(item.count)}</AppText>
+            <AppText className="min-w-0 flex-1">{item.label}</AppText>
+            <AppText variant="data" className="shrink-0">
+              {count.format(item.count)}
+            </AppText>
           </View>
         ))}
       </View>
@@ -96,8 +98,8 @@ function IfixitGuides({
       ) : (
         <AppText variant="caption">
           {ifixit.available
-            ? `iFixit has no guides for “${ifixit.query}”.`
-            : 'iFixit could not be reached just now. The search link still works.'}
+            ? `No matching iFixit guides for “${ifixit.query}”.`
+            : 'iFixit could not be reached just now. You can try the search link directly.'}
         </AppText>
       )}
       <ExternalTextLink url={ifixit.search_url} className="text-primary">
@@ -114,7 +116,8 @@ function IfixitGuides({
 }
 
 function OpenRepairOutcomes({ outcomes }: { outcomes: OpenRepairBlock }) {
-  const { records } = outcomes;
+  const { records, fixed, repairable, end_of_life: endOfLife } = outcomes;
+  const unknown = records - fixed - repairable - endOfLife;
   return (
     <View className="gap-3" testID="repair-open-repair">
       <AppText variant="heading" {...heading(3)}>
@@ -126,9 +129,10 @@ function OpenRepairOutcomes({ outcomes }: { outcomes: OpenRepairBlock }) {
       <SpecFacts
         facts={[
           { label: 'Records', value: count.format(records) },
-          { label: 'Fixed', value: percent(outcomes.fixed, records) },
-          { label: 'Repairable', value: percent(outcomes.repairable, records) },
-          { label: 'End of life', value: percent(outcomes.end_of_life, records) },
+          { label: 'Fixed', value: percent(fixed, records) },
+          { label: 'Repairable', value: percent(repairable, records) },
+          { label: 'End of life', value: percent(endOfLife, records) },
+          ...(unknown > 0 ? [{ label: 'Unknown outcome', value: percent(unknown, records) }] : []),
         ]}
       />
       <CountList title="Reasons given most often for end of life" items={outcomes.top_barriers} />
@@ -175,7 +179,11 @@ export default function ProductRepairReuse({ product }: { product: Product }) {
   if (!query.data) {
     return (
       <View testID="repair-loading" role="status" accessibilityLiveRegion="polite">
-        <AppText variant="caption">Loading repair information…</AppText>
+        <AppText variant="caption">
+          {query.isPaused
+            ? 'Repair information will load when you’re back online.'
+            : 'Loading repair information…'}
+        </AppText>
       </View>
     );
   }
@@ -189,9 +197,7 @@ export default function ProductRepairReuse({ product }: { product: Product }) {
       {ifixit ? <IfixitGuides ifixit={ifixit} onRetry={retry} retrying={query.isFetching} /> : null}
       {openRepair ? <OpenRepairOutcomes outcomes={openRepair} /> : null}
       {!ifixit && !openRepair ? (
-        <AppText variant="caption">
-          This record has no name, model or product type to look up repair information by.
-        </AppText>
+        <AppText variant="caption">No repair information matched this record.</AppText>
       ) : null}
     </View>
   );

@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
 import ProductRepairReuse from '@/components/product/detail/ProductRepairReuse';
@@ -58,7 +59,7 @@ const ORDS_LICENCE = /CC BY-SA 4.0/;
 const NOT_THIS_RECORD = /It is not part of this record/;
 const IFIXIT_DOWN = /iFixit could not be reached just now/;
 const ANY_SEARCH_LINK = /Search iFixit for/;
-const NOTHING_MATCHED = /no name, model or product type to look up/;
+const NOTHING_MATCHED = /No repair information matched this record/;
 const DERIVED_COUNTS = /Counts computed by R9lab from/;
 
 function serve(body: ApiRepairResources | null, status = 200) {
@@ -84,6 +85,8 @@ describe('ProductRepairReuse', () => {
     expect(within(outcomes).getByText(CATEGORY_LINE)).toBeTruthy();
     expect(within(outcomes).getByText('45%')).toBeTruthy();
     expect(within(outcomes).getByText('35%')).toBeTruthy();
+    expect(within(outcomes).getByText('Unknown outcome')).toBeTruthy();
+    expect(within(outcomes).getByText('5%')).toBeTruthy();
     expect(within(outcomes).getByText('Spare parts not available')).toBeTruthy();
     expect(within(outcomes).getByText(ORDS_LICENCE)).toBeTruthy();
     expect(within(outcomes).getByText(DERIVED_COUNTS)).toBeTruthy();
@@ -125,6 +128,38 @@ describe('ProductRepairReuse', () => {
     expect(await screen.findByText(IFIXIT_DOWN)).toBeTruthy();
     expect(screen.getByText(ANY_SEARCH_LINK)).toBeTruthy();
     expect(screen.queryByTestId('repair-open-repair')).toBeNull();
+  });
+
+  it('keeps the search link when no guides match the recorded device', async () => {
+    serve({
+      ...RESOURCES,
+      ifixit: {
+        ...(RESOURCES.ifixit as NonNullable<ApiRepairResources['ifixit']>),
+        guides: [],
+      },
+    });
+    await renderWithProviders(<ProductRepairReuse product={baseProduct} />);
+
+    expect(
+      await screen.findByText('No matching iFixit guides for “Example Kettle 3000”.'),
+    ).toBeTruthy();
+    expect(screen.getByText(SEARCH_LINK)).toBeTruthy();
+  });
+
+  it('loads repair information on reconnect instead of showing an indefinite loading state', async () => {
+    onlineManager.setOnline(false);
+    try {
+      serve(RESOURCES);
+      await renderWithProviders(<ProductRepairReuse product={baseProduct} />);
+
+      expect(
+        screen.getByText('Repair information will load when you’re back online.'),
+      ).toBeTruthy();
+      await act(async () => onlineManager.setOnline(true));
+      expect(await screen.findByText(GUIDE_TITLE)).toBeTruthy();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('lets readers retry iFixit without hiding the repair outcomes', async () => {
@@ -175,7 +210,7 @@ describe('ProductRepairReuse', () => {
     }
   });
 
-  it('says what is missing when nothing matched', async () => {
+  it('says nothing matched without assuming fields are missing', async () => {
     serve({ ifixit: null, open_repair: null });
     await renderWithProviders(<ProductRepairReuse product={baseProduct} />);
 
