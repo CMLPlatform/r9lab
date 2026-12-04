@@ -204,6 +204,7 @@ export function useProductsScreen() {
       setTypeSearch: filterUi.setTypeSearch,
       toggleMine: actions.toggleMine,
       clearMine: actions.clearMine,
+      clearAll: actions.clearFilters,
       toggleHasComponents: actions.toggleHasComponents,
       toggleComplete: actions.toggleComplete,
       applyDatePreset: actions.applyDatePreset,

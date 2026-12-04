@@ -373,6 +373,25 @@ describe('Products screen', () => {
     expect(mockSetParams).toHaveBeenCalledWith({ q: undefined });
   });
 
+  it('clears product filters without resetting the search or explicit sort', async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      q: 'VX430',
+      sort: '-name',
+      days: '7',
+      brands: 'Northstar',
+    });
+    await renderProducts();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Clear filters' }));
+
+    expect(mockSetParams).toHaveBeenLastCalledWith({
+      days: undefined,
+      brands: undefined,
+      types: undefined,
+      components: undefined,
+      complete: undefined,
+    });
+  });
+
   it('resets page to 1 when sort changes (colocated in onPress)', async () => {
     await renderProducts();
     await openFilters();
