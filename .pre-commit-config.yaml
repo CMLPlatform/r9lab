@@ -65,7 +65,7 @@ repos:
         stages: [ commit-msg ]
 
   - repo: https://github.com/simonvanlierde/jsonvet
-    rev: b56355ba1b7dd807944177a126592f8cb2cd3255  # frozen: v3.5.1
+    rev: bcbb9c3eb6199f81d430fbf5643a6b774103e631  # frozen: v4.1.1
     hooks:
       - id: jsonvet
 
