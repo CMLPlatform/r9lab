@@ -240,7 +240,7 @@ deploy_secret_template_value() {
                 '# backup copies to rclone:<that remote>: (empty path). Offsite copies stay' \
                 '# disabled while this file holds only comments.'
             ;;
-        *_oauth_client_secret | microsoft_graph_client_secret | cloudflare_tunnel_token)
+        *_oauth_client_secret | microsoft_graph_client_secret | cloudflare_tunnel_token | ifixit_api_key)
             # Credentials another service issues (identity providers, the Cloudflare
             # tunnel) cannot be auto-generated: a random token
             # yields a silent 401 at runtime, and warn_on_placeholder_secrets

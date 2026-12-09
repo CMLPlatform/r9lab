@@ -39,9 +39,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Product pages show a "Repair and reuse" card with iFixit guides and Open Repair Data outcomes.
-  When the record names a device, the card shows only guides matching that device. The
-  `GET /v1/products/{id}/repair-resources` endpoint serves both sources with their licences.
+- Product pages show repair outcomes from Open Repair Data and a link to search iFixit.
+  When iFixit lookup is enabled, the card also shows matching guides without delaying the
+  outcomes. The [repair API endpoints](https://docs.r9lab.io/user-guides/api/#reading-repair-information)
+  report each source separately.
 - The app links the accessibility statement from its sign-in and sign-up screens, and Terms,
   Privacy policy and the accessibility statement from Account, under About.
   ([#506](https://github.com/CMLPlatform/r9lab/issues/506))

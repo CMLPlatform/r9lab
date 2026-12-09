@@ -30,6 +30,7 @@ services:
     environment:
       DATABASE_HOST: postgres
       REDIS_HOST: redis
+      IFIXIT_API_KEY: e2e-ifixit-fixture
     env_file: ./backend/.env.test
     healthcheck:
       test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/livez', timeout=5)" ]

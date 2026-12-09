@@ -95,6 +95,27 @@ def test_allowed_origins_staging_are_normalized() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", ""),
+        ("   ", ""),
+        ("replace-me-ifixit", ""),
+        ("bad\nkey", ""),
+        ("invalid-Ɓ", ""),
+        ("  fake-key  ", "fake-key"),
+    ],
+)
+def test_ifixit_key_normalizes_blank_or_invalid_values(
+    monkeypatch: pytest.MonkeyPatch, value: str, expected: str
+) -> None:
+    """Unfilled or malformed key values leave the optional integration disabled."""
+    monkeypatch.setenv("IFIXIT_API_KEY", value)
+    settings = CoreSettings(environment=Environment.DEV)
+
+    assert settings.ifixit_api_key.get_secret_value() == expected
+
+
 def test_allowed_hosts_dev_defaults() -> None:
     """DEV environment should trust all hosts (Docker/Testcontainers convenience)."""
     settings = CoreSettings(environment=Environment.DEV)

@@ -11,11 +11,12 @@ import type {
   ApiComponentChildItem,
   ApiComponentDetail,
   ApiComponentTreeItem,
+  ApiIfixitGuides,
   ApiImageRead,
   ApiMaterialLink,
+  ApiOpenRepairOutcomes,
   ApiPaginatedProducts,
   ApiPaginatedRevisions,
-  ApiRepairResources,
   ApiVideoRead,
 } from '@/types/api';
 import type { Product, ProductMaterial } from '@/types/Product';
@@ -249,14 +250,29 @@ export async function getRevisions(
   return (await response.json()) as ApiPaginatedRevisions;
 }
 
-/** Public repair guides and repair outcomes for a base product: other sources' data, not R9lab's. */
-export async function getRepairResources(id: number): Promise<ApiRepairResources> {
-  const response = await apiFetch(new URL(`${baseUrl}/products/${id}/repair-resources`), {
+async function getRepairData<T>(
+  id: number,
+  resource: 'repair-guides' | 'repair-outcomes',
+  errorMessage: string,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  const response = await apiFetch(new URL(`${baseUrl}/products/${id}/${resource}`), {
     method: 'GET',
+    signal,
   });
-  if (!response.ok)
-    await throwFromResponse(response, "Couldn't load repair information. Try again.");
-  return (await response.json()) as ApiRepairResources;
+  if (!response.ok) await throwFromResponse(response, errorMessage);
+  return (await response.json()) as T | null;
+}
+
+export function getRepairGuides(id: number, signal?: AbortSignal): Promise<ApiIfixitGuides | null> {
+  return getRepairData(id, 'repair-guides', "Couldn't load iFixit guides.", signal);
+}
+
+export function getRepairOutcomes(
+  id: number,
+  signal?: AbortSignal,
+): Promise<ApiOpenRepairOutcomes | null> {
+  return getRepairData(id, 'repair-outcomes', "Couldn't load repair outcomes.", signal);
 }
 
 export function newProduct(

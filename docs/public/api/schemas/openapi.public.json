@@ -3005,13 +3005,17 @@
         "title": "IfixitGuideRead",
         "type": "object"
       },
+      "IfixitGuideStatus": {
+        "enum": [
+          "available",
+          "unavailable",
+          "link_only"
+        ],
+        "type": "string"
+      },
       "IfixitGuidesRead": {
         "description": "iFixit guides that match the product, and the search to see more.",
         "properties": {
-          "available": {
-            "title": "Available",
-            "type": "boolean"
-          },
           "guides": {
             "items": {
               "$ref": "#/components/schemas/IfixitGuideRead"
@@ -3029,12 +3033,15 @@
           },
           "source": {
             "$ref": "#/components/schemas/SourceRead"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IfixitGuideStatus"
           }
         },
         "required": [
           "query",
           "search_url",
-          "available",
+          "status",
           "guides",
           "source"
         ],
@@ -6218,37 +6225,6 @@
           "x"
         ],
         "title": "RelayPublicKeyJWK",
-        "type": "object"
-      },
-      "RepairResourcesRead": {
-        "description": "Public repair information about products like this one. Not R9lab data.",
-        "properties": {
-          "ifixit": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IfixitGuidesRead"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "open_repair": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpenRepairOutcomesRead"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "ifixit",
-          "open_repair"
-        ],
-        "title": "RepairResourcesRead",
         "type": "object"
       },
       "SeriesPoint": {
@@ -20056,10 +20032,10 @@
         ]
       }
     },
-    "/v1/products/{product_id}/repair-resources": {
+    "/v1/products/{product_id}/repair-guides": {
       "get": {
-        "description": "Return iFixit guides and Open Repair Data outcomes for products like this one.\n\nNeither is R9lab data: each block names its source and licence. iFixit is searched by\nbrand and model, then the product name, then the product type. The first search with\nmatching guides wins. For a model or a name more specific than the type, guides\nmust match the device. When iFixit cannot be reached, `ifixit.available` is false\nand the search link still works.",
-        "operationId": "get_product_repair_resources_v1_products__product_id__repair_resources_get",
+        "description": "Return the first matches by brand and model, product name, or type.\n\nA known model or specific name must match the guide's device. The result is null if\nthere is no search term. The search link is available even when iFixit is down\n(`unavailable`) or the server has no API key (`link_only`).",
+        "operationId": "get_product_repair_guides_v1_products__product_id__repair_guides_get",
         "parameters": [
           {
             "in": "path",
@@ -20077,7 +20053,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RepairResourcesRead"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/IfixitGuidesRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Product Repair Guides V1 Products  Product Id  Repair Guides Get"
                 }
               }
             },
@@ -20094,7 +20078,63 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get public repair guides and repair outcomes for a base product",
+        "summary": "Get iFixit guides for a base product",
+        "tags": [
+          "products"
+        ],
+        "x-audience": [
+          "public",
+          "app"
+        ]
+      }
+    },
+    "/v1/products/{product_id}/repair-outcomes": {
+      "get": {
+        "description": "Return outcomes from repair events for the product type, or null if no category matches.",
+        "operationId": "get_product_repair_outcomes_v1_products__product_id__repair_outcomes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "title": "Product Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OpenRepairOutcomesRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Product Repair Outcomes V1 Products  Product Id  Repair Outcomes Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Open Repair Data outcomes for a base product type",
         "tags": [
           "products"
         ],

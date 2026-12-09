@@ -2404,7 +2404,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/v1/products/{product_id}/repair-resources': {
+  '/v1/products/{product_id}/repair-outcomes': {
     parameters: {
       query?: never;
       header?: never;
@@ -2412,16 +2412,34 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Get public repair guides and repair outcomes for a base product
-     * @description Return iFixit guides and Open Repair Data outcomes for products like this one.
-     *
-     *     Neither is R9lab data: each block names its source and licence. iFixit is searched by
-     *     brand and model, then the product name, then the product type. The first search with
-     *     matching guides wins. For a model or a name more specific than the type, guides
-     *     must match the device. When iFixit cannot be reached, `ifixit.available` is false
-     *     and the search link still works.
+     * Get Open Repair Data outcomes for a base product type
+     * @description Return outcomes from repair events for the product type, or null if no category matches.
      */
-    get: operations['get_product_repair_resources_v1_products__product_id__repair_resources_get'];
+    get: operations['get_product_repair_outcomes_v1_products__product_id__repair_outcomes_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/products/{product_id}/repair-guides': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get iFixit guides for a base product
+     * @description Return the first matches by brand and model, product name, or type.
+     *
+     *     A known model or specific name must match the guide's device. The result is null if
+     *     there is no search term. The search link is available even when iFixit is down
+     *     (`unavailable`) or the server has no API key (`link_only`).
+     */
+    get: operations['get_product_repair_guides_v1_products__product_id__repair_guides_get'];
     put?: never;
     post?: never;
     delete?: never;
@@ -4218,6 +4236,8 @@ export interface components {
       /** Device */
       device: string | null;
     };
+    /** @enum {string} */
+    IfixitGuideStatus: 'available' | 'unavailable' | 'link_only';
     /**
      * IfixitGuidesRead
      * @description iFixit guides that match the product, and the search to see more.
@@ -4227,8 +4247,7 @@ export interface components {
       query: string;
       /** Search Url */
       search_url: string;
-      /** Available */
-      available: boolean;
+      status: components['schemas']['IfixitGuideStatus'];
       /** Guides */
       guides: components['schemas']['IfixitGuideRead'][];
       source: components['schemas']['SourceRead'];
@@ -5627,14 +5646,6 @@ export interface components {
       use?: string | null;
       /** Kid */
       kid?: string | null;
-    };
-    /**
-     * RepairResourcesRead
-     * @description Public repair information about products like this one. Not R9lab data.
-     */
-    RepairResourcesRead: {
-      ifixit: components['schemas']['IfixitGuidesRead'] | null;
-      open_repair: components['schemas']['OpenRepairOutcomesRead'] | null;
     };
     /**
      * SeriesPoint
@@ -12111,7 +12122,7 @@ export interface operations {
       };
     };
   };
-  get_product_repair_resources_v1_products__product_id__repair_resources_get: {
+  get_product_repair_outcomes_v1_products__product_id__repair_outcomes_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -12128,7 +12139,38 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['RepairResourcesRead'];
+          'application/json': components['schemas']['OpenRepairOutcomesRead'] | null;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  get_product_repair_guides_v1_products__product_id__repair_guides_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        product_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IfixitGuidesRead'] | null;
         };
       };
       /** @description Validation Error */

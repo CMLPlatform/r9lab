@@ -28,7 +28,7 @@ from app.core.config.models import (
 )
 from app.core.crypto.keys import decode_data_encryption_key
 from app.core.env import BACKEND_DIR, RelabBaseSettings
-from app.core.secrets import validate_min_secret_bytes
+from app.core.secrets import SECRET_PLACEHOLDER_PREFIX, validate_min_secret_bytes
 
 if TYPE_CHECKING:
     from typing import Self
@@ -76,6 +76,7 @@ class CoreSettings(RelabBaseSettings):
     site_public_url: HttpUrl = HttpUrl("http://127.0.0.1:8013")
     cors_origin_regex: str | None = Field(default=None)
     outbound_http_allowed_urls: tuple[OutboundHttpsUrl, ...] = DEFAULT_OUTBOUND_HTTP_ALLOWED_URLS
+    ifixit_api_key: SecretStr = SecretStr("")
 
     @model_validator(mode="before")
     @classmethod
@@ -107,6 +108,15 @@ class CoreSettings(RelabBaseSettings):
                 msg = f"cors_origin_regex is not a valid regular expression: {e}"
                 raise ValueError(msg) from e
         return v
+
+    @field_validator("ifixit_api_key")
+    @classmethod
+    def normalize_ifixit_api_key(cls, key: SecretStr) -> SecretStr:
+        """Leave live search off until a usable key is configured."""
+        value = key.get_secret_value().strip()
+        if value.startswith(SECRET_PLACEHOLDER_PREFIX) or not re.fullmatch(r"[!-~]*", value):
+            return SecretStr("")
+        return SecretStr(value)
 
     @field_validator("otel_exporter_otlp_endpoint", mode="before")
     @classmethod

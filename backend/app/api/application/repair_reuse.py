@@ -19,7 +19,7 @@ import unicodedata
 from functools import cache as memoize
 from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING, Any  # the JSON summary holds category-specific records
+from typing import TYPE_CHECKING, Any, Literal  # the JSON summary holds category-specific records
 from urllib.parse import quote
 
 from httpx import (
@@ -27,10 +27,14 @@ from httpx import (
     HTTPStatusError,
     TransportError,
 )
+from opentelemetry.instrumentation.utils import suppress_http_instrumentation
 from pydantic import BaseModel, ValidationError
+
+from app.core.logging import log_context
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
+    from pydantic import SecretStr
 
 OPEN_REPAIR_SUMMARY_PATH = Path(__file__).parent / "resources" / "open_repair_summary.json"
 
@@ -97,14 +101,15 @@ class IfixitGuideRead(BaseModel):
 
 _cached_ifixit_guides: dict[str, tuple[list[IfixitGuideRead], asyncio.TimerHandle]] = {}
 
+type IfixitGuideStatus = Literal["available", "unavailable", "link_only"]
+
 
 class IfixitGuidesRead(BaseModel):
     """iFixit guides that match the product, and the search to see more."""
 
     query: str
     search_url: str
-    # False when iFixit could not be reached: the page still offers the search link.
-    available: bool
+    status: IfixitGuideStatus
     guides: list[IfixitGuideRead]
     source: SourceRead
 
@@ -135,13 +140,6 @@ class OpenRepairOutcomesRead(BaseModel):
     top_barriers: list[CountRead]
     faults: FaultsRead | None
     source: SourceRead
-
-
-class RepairResourcesRead(BaseModel):
-    """Public repair information about products like this one. Not R9lab data."""
-
-    ifixit: IfixitGuidesRead | None
-    open_repair: OpenRepairOutcomesRead | None
 
 
 @memoize
@@ -209,6 +207,7 @@ _ifixit_throttle = _Throttle(IFIXIT_MIN_INTERVAL_SECONDS, IFIXIT_MAX_QUEUE_SECON
 # query in a product name could provoke one, and it must not switch the search off for all.
 _BACK_OFF_STATUSES = frozenset(
     {
+        HTTPStatus.UNAUTHORIZED,
         HTTPStatus.FORBIDDEN,
         HTTPStatus.TOO_MANY_REQUESTS,
         HTTPStatus.BAD_GATEWAY,
@@ -225,7 +224,7 @@ def _is_upstream_trouble(error: HTTPError) -> bool:
     return isinstance(error, TransportError)
 
 
-async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[IfixitGuideRead]:
+async def search_ifixit_guides(query: str, *, api_key: SecretStr, http_client: AsyncClient) -> list[IfixitGuideRead]:
     """Return up to five iFixit guides for a search, unfiltered for relevance.
 
     Raises ``httpx.HTTPError`` or ``IfixitUnavailableError`` on failure rather than
@@ -241,11 +240,15 @@ async def search_ifixit_guides(query: str, *, http_client: AsyncClient) -> list[
 
     await _ifixit_throttle.wait()
     try:
-        response = await http_client.get(
-            f"{IFIXIT_SEARCH_URL}{quote(query, safe=b'')}",
-            params={"filter": "guide", "limit": IFIXIT_GUIDE_LIMIT},
-            timeout=5.0,
-        )
+        # iFixit puts the free-text product search in the URL path.
+        with log_context(hide_outbound_url=True), suppress_http_instrumentation():
+            response = await http_client.get(
+                f"{IFIXIT_SEARCH_URL}{quote(query, safe=b'')}",
+                params={"filter": "guide", "limit": IFIXIT_GUIDE_LIMIT},
+                headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+                follow_redirects=False,
+                timeout=5.0,
+            )
         response.raise_for_status()
     except HTTPError as error:
         if _is_upstream_trouble(error):
@@ -289,7 +292,7 @@ class _IfixitSearchResult(BaseModel):
 
 
 class _IfixitSearchResponse(BaseModel):
-    results: list[_IfixitSearchResult] = []
+    results: list[_IfixitSearchResult]
 
 
 def _device_words(text: str | None) -> tuple[str, ...]:

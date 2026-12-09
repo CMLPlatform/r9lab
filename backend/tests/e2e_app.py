@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 _SEARCH_URL = urlsplit(IFIXIT_SEARCH_URL)
+_IFIXIT_FIXTURE_KEY = "e2e-ifixit-fixture"
 _GUIDE = {
     "dataType": "guide",
     "title": "HP ProBook 430 G2 Battery Replacement",
@@ -30,12 +31,14 @@ def _ifixit_response(request: HTTPXRequest) -> Response:
         return Response(404)
     if not url.path.startswith(_SEARCH_URL.path):
         return Response(404)
+    if request.headers.get("Authorization") != f"Bearer {_IFIXIT_FIXTURE_KEY}":
+        return Response(401)
     return Response(200, json={"results": [_GUIDE]})
 
 
 async def _e2e_http_client(request: Request) -> AsyncIterator[AsyncClient]:
-    # Only repair-resource reads use the fixture. The rest of the stack keeps its normal client.
-    if not request.url.path.endswith("/repair-resources"):
+    # Only guide reads use the fixture. The rest of the stack keeps its normal client.
+    if not request.url.path.endswith("/repair-guides"):
         yield await get_external_http_client(request)
         return
     async with AsyncClient(transport=MockTransport(_ifixit_response)) as client:

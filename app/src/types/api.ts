@@ -19,7 +19,9 @@ export type ApiComponentTreeItem = components['schemas']['ComponentReadWithRecur
 export type ApiProductCreate = components['schemas']['ProductCreateWithComponents'];
 export type ApiProductUpdate = components['schemas']['ProductUpdate'];
 export type ApiProductRevision = components['schemas']['ProductRevisionRead'];
-export type ApiRepairResources = components['schemas']['RepairResourcesRead'];
+export type ApiIfixitGuides = components['schemas']['IfixitGuidesRead'];
+export type ApiOpenRepairOutcomes = components['schemas']['OpenRepairOutcomesRead'];
+
 // ─── Materials ───────────────────────────────────────────────────────────────
 export type ApiMaterialLink = components['schemas']['MaterialProductLinkReadWithinProduct'];
 export type ApiMaterialUnit = components['schemas']['Unit'];

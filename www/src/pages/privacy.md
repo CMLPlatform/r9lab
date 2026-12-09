@@ -16,9 +16,9 @@ When you create an account, we ask for a username, email address, and password. 
 
 If you connect Google, GitHub, or YouTube, R9lab stores the connection details encrypted. You can use “Sign out everywhere” in your profile to end active sessions on your other devices.
 
-Google, GitHub and YouTube are United States companies. Connecting one, or choosing to load an external video, sends data about you outside the European Economic Area, under that provider’s own terms. Nothing else leaves: the platform itself runs on servers in the Netherlands, and we send your data to no other third party.
+Google, GitHub and YouTube are United States companies. Connecting one, or choosing to load an external video, sends data about you outside the European Economic Area under that provider’s own terms. R9lab itself runs on servers in the Netherlands.
 
-Product pages also list repair guides from iFixit, another United States company. To find them, our server sends iFixit the product’s name, brand, model and type, which are already public on the record. It sends nothing about you or about the person who added the record. Your browser contacts iFixit only when you open one of its links.
+Product pages offer a link to iFixit, another United States company. When server lookup is enabled, R9lab may use the public product name, brand, model or type to search for guides. R9lab does not send account details with the search. Your browser contacts iFixit only when you open one of its links.
 
 ## Contributions
 

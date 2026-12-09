@@ -6,6 +6,7 @@ the network: requests go through the shared client's allowlist into a MockTransp
 
 import asyncio
 import json
+import logging
 import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -14,6 +15,8 @@ import httpx
 import pytest
 from fastapi import Response
 from fastapi.routing import APIRoute
+from opentelemetry.instrumentation.utils import is_http_instrumentation_enabled
+from pydantic import SecretStr
 
 from app.api.application import repair_reuse
 from app.api.application.repair_reuse import (
@@ -27,11 +30,13 @@ from app.api.application.repair_reuse import (
     relevant_guides,
     search_ifixit_guides,
 )
-from app.api.application.routers.repair_reuse import get_product_repair_resources
+from app.api.application.routers.repair_reuse import get_product_repair_guides
 from app.api.application.routers.repair_reuse import router as repair_router
-from app.api.auth.services.rate_limiter import API_READ_RATE_LIMIT_DEPENDENCY
+from app.api.auth.services.rate_limiter import API_READ_RATE_LIMIT_DEPENDENCY, API_REPAIR_GUIDES_RATE_LIMIT_DEPENDENCY
 from app.core.clients.http import create_http_client
+from app.core.config.core import settings
 from app.core.constants import DAY
+from app.core.logging import RequestContextFilter
 from scripts.generate import build_open_repair_summary
 
 if TYPE_CHECKING:
@@ -50,6 +55,9 @@ def _guide(guide_id: int, title: str, **extra: object) -> dict[str, object]:
         "category": "Example Kettle 3000",
         **extra,
     }
+
+
+TEST_API_KEY = SecretStr("fictional-ifixit-key")
 
 
 FICTIONAL_SEARCH = {
@@ -71,6 +79,7 @@ FICTIONAL_SEARCH = {
 async def memory_cache(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     """Start with an empty guide cache and no throttle spacing."""
     monkeypatch.setattr(repair_reuse, "_cached_ifixit_guides", {})
+    monkeypatch.setattr(settings, "ifixit_api_key", TEST_API_KEY)
     monkeypatch.setattr(repair_reuse, "_ifixit_throttle", _Throttle(0.0, repair_reuse.IFIXIT_MAX_QUEUE_SECONDS))
     yield
     for _, expiry in repair_reuse._cached_ifixit_guides.values():
@@ -165,17 +174,16 @@ async def test_endpoint_never_shows_a_different_model_through_a_fallback(
     seen: list[httpx.Request] = []
     search = {"results": [_guide(101, "Series 7 Series 8 Switch Replacement", category=category)]}
     async with _client(lambda request: httpx.Response(200, json=search, request=request), seen) as client:
-        result = await get_product_repair_resources(
+        result = await get_product_repair_guides(
             product=_product(brand="Northstar", model=model, name=name),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
             response=Response(),
         )
 
-    assert result.ifixit is not None
-    assert result.ifixit.available
-    assert result.ifixit.guides == []
-    assert result.open_repair is not None
+    assert result is not None
+    assert result.status == "available"
+    assert result.guides == []
     assert len(seen) == (3 if model else 2)
 
 
@@ -183,16 +191,16 @@ async def test_endpoint_never_shows_a_different_model_through_a_fallback(
 async def test_endpoint_shows_type_guides_if_the_record_only_names_the_type(name: str | None) -> None:
     """A generic record can show guides for devices of that type."""
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), []) as client:
-        result = await get_product_repair_resources(
+        result = await get_product_repair_guides(
             product=_product(name=name),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
             response=Response(),
         )
 
-    assert result.ifixit is not None
-    assert result.ifixit.query == "Kettle"
-    assert len(result.ifixit.guides) == 2
+    assert result is not None
+    assert result.query == "Kettle"
+    assert len(result.guides) == 2
 
 
 @pytest.mark.parametrize("device", ["Northstar Series 7 Plus", "Series 7+", "Series " + chr(0xFF17) + " Plus"])
@@ -217,7 +225,32 @@ async def test_search_does_not_read_or_write_the_shared_cache(monkeypatch: pytes
     monkeypatch.setattr("app.core.cache._backend_get", reject_shared_cache)
     monkeypatch.setattr("app.core.cache._backend.set", reject_shared_cache)
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), []) as client:
-        assert await search_ifixit_guides("Example Kettle 3000", http_client=client)
+        assert await search_ifixit_guides("Example Kettle 3000", api_key=TEST_API_KEY, http_client=client)
+
+
+async def test_search_does_not_redirect_or_put_private_text_in_telemetry() -> None:
+    """Send the bearer only to iFixit and keep product search text out of telemetry."""
+    seen: list[httpx.Request] = []
+    observability: list[tuple[bool, bool]] = []
+    next_url = "https://api.pwnedpasswords.com/range/"
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        record = logging.LogRecord("httpx", logging.INFO, __file__, 1, str(request.url), (), None)
+        observability.append((RequestContextFilter().filter(record), is_http_instrumentation_enabled()))
+        if request.url.host == "www.ifixit.com":
+            return httpx.Response(302, headers={"Location": next_url})
+        return httpx.Response(200)
+
+    async with _client(reply, seen) as client:
+        client.follow_redirects = True
+        with pytest.raises(httpx.HTTPStatusError):
+            await search_ifixit_guides("Example Kettle", api_key=TEST_API_KEY, http_client=client)
+        assert len(seen) == 1
+        await client.get(next_url)
+
+    assert observability == [(False, False), (True, True)]
+    assert seen[0].headers.get("Authorization") == "Bearer fictional-ifixit-key"
+    assert "Authorization" not in seen[1].headers
 
 
 async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
@@ -225,7 +258,7 @@ async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), seen) as client:
         client.timeout = httpx.Timeout(30.0)
-        guides = await search_ifixit_guides("Example Kettle/3000", http_client=client)
+        guides = await search_ifixit_guides("Example Kettle/3000", api_key=TEST_API_KEY, http_client=client)
 
     assert [guide.title for guide in guides] == [
         "Example Kettle 3000 Switch Replacement",
@@ -241,6 +274,7 @@ async def test_search_keeps_only_ifixit_guides_with_their_credit() -> None:
     assert seen[0].url.params["limit"] == "5"
     assert seen[0].extensions["timeout"] == dict.fromkeys(("connect", "read", "write", "pool"), 5.0)
     assert seen[0].headers["User-Agent"] == "r9lab-backend"
+    assert seen[0].headers.get("Authorization") == "Bearer fictional-ifixit-key"
 
 
 async def test_search_results_are_cached_and_failures_are_not() -> None:
@@ -250,9 +284,9 @@ async def test_search_results_are_cached_and_failures_are_not() -> None:
     replies = iter([httpx.Response(400), httpx.Response(200, json=FICTIONAL_SEARCH)])
     async with _client(lambda _request: next(replies), seen) as client:
         with pytest.raises(httpx.HTTPStatusError):
-            await search_ifixit_guides("Example Kettle 3000", http_client=client)
-        first = await search_ifixit_guides("Example Kettle 3000", http_client=client)
-        second = await search_ifixit_guides("Example Kettle 3000", http_client=client)
+            await search_ifixit_guides("Example Kettle 3000", api_key=TEST_API_KEY, http_client=client)
+        first = await search_ifixit_guides("Example Kettle 3000", api_key=TEST_API_KEY, http_client=client)
+        second = await search_ifixit_guides("Example Kettle 3000", api_key=TEST_API_KEY, http_client=client)
 
     assert len(seen) == 2
     assert first == second
@@ -262,6 +296,7 @@ async def test_search_results_are_cached_and_failures_are_not() -> None:
     "body",
     [
         b"<html>Down for maintenance</html>",
+        b"{}",
         b'{"results": null}',
         b"[]",
         b'{"results": [{"dataType": "guide", "title": "Example", "url": null}]}',
@@ -272,10 +307,10 @@ async def test_search_reports_an_unreadable_response_as_unavailable(body: bytes)
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(200, content=body, request=request), seen) as client:
         with pytest.raises(IfixitUnavailableError, match=r"^iFixit sent a search response R9lab cannot read$"):
-            await search_ifixit_guides("Example Kettle 3000", http_client=client)
+            await search_ifixit_guides("Example Kettle 3000", api_key=TEST_API_KEY, http_client=client)
         # It also pauses searching, as a challenge page in place of JSON usually means a block.
         with pytest.raises(IfixitUnavailableError):
-            await search_ifixit_guides("Another Kettle", http_client=client)
+            await search_ifixit_guides("Another Kettle", api_key=TEST_API_KEY, http_client=client)
     assert len(seen) == 1
 
 
@@ -289,6 +324,7 @@ def _timeout(request: httpx.Request) -> httpx.Response:
     [
         (lambda request: httpx.Response(429, request=request), True),
         (lambda request: httpx.Response(503, request=request), True),
+        (lambda request: httpx.Response(401, request=request), True),
         (lambda request: httpx.Response(403, request=request), True),
         (_timeout, True),
         # One bad query says nothing about iFixit itself, and a product name could provoke
@@ -301,18 +337,18 @@ async def test_rate_limits_and_outages_pause_every_search(
     reply: Callable[[httpx.Request], httpx.Response],
     pauses: bool,  # noqa: FBT001 # a parametrized expectation
 ) -> None:
-    """After a 429, 403, outage or timeout the next search fails at once without calling iFixit."""
+    """Pause when iFixit rejects the credential, rate-limits or fails."""
     seen: list[httpx.Request] = []
     async with _client(reply, seen) as client:
         with pytest.raises(httpx.HTTPError):
-            await search_ifixit_guides("Example Kettle 3000", http_client=client)
+            await search_ifixit_guides("Example Kettle 3000", api_key=TEST_API_KEY, http_client=client)
         if pauses:
             with pytest.raises(IfixitUnavailableError):
-                await search_ifixit_guides("Another Kettle", http_client=client)
+                await search_ifixit_guides("Another Kettle", api_key=TEST_API_KEY, http_client=client)
             assert len(seen) == 1
         else:
             with pytest.raises(httpx.HTTPError):
-                await search_ifixit_guides("Another Kettle", http_client=client)
+                await search_ifixit_guides("Another Kettle", api_key=TEST_API_KEY, http_client=client)
             assert len(seen) == 2
 
 
@@ -324,7 +360,7 @@ async def test_ifixit_cache_evicts_at_its_bound_and_expires_unused_entries(monke
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), seen) as client:
         for query in ("first", "second", "first"):
-            await search_ifixit_guides(query, http_client=client)
+            await search_ifixit_guides(query, api_key=TEST_API_KEY, http_client=client)
             assert len(repair_reuse._cached_ifixit_guides) == 1
         await asyncio.sleep(0.02)
 
@@ -341,7 +377,7 @@ async def test_ifixit_cache_misses_at_the_exact_expiry_before_the_timer_runs(mon
     fake_loop = SimpleNamespace(time=expiry.when, call_later=loop.call_later)
     monkeypatch.setattr(repair_reuse, "asyncio", SimpleNamespace(get_running_loop=lambda: fake_loop))
     async with _client(lambda request: httpx.Response(200, json=FICTIONAL_SEARCH, request=request), []) as client:
-        assert await search_ifixit_guides(query, http_client=client)
+        assert await search_ifixit_guides(query, api_key=TEST_API_KEY, http_client=client)
 
     assert expiry.cancelled()
 
@@ -358,9 +394,9 @@ async def test_ifixit_cache_replaces_the_timer_for_concurrent_misses() -> None:
         return httpx.Response(200, json=FICTIONAL_SEARCH, request=request)
 
     async with create_http_client(transport=httpx.MockTransport(reply)) as client:
-        first = asyncio.create_task(search_ifixit_guides("Kettle", http_client=client))
+        first = asyncio.create_task(search_ifixit_guides("Kettle", api_key=TEST_API_KEY, http_client=client))
         await started.wait()
-        await search_ifixit_guides("Kettle", http_client=client)
+        await search_ifixit_guides("Kettle", api_key=TEST_API_KEY, http_client=client)
         earlier_timer = repair_reuse._cached_ifixit_guides["Kettle"][1]
         release.set()
         await first
@@ -503,39 +539,36 @@ async def test_endpoint_falls_back_to_the_next_query_when_one_finds_nothing() ->
         return httpx.Response(200, json=found, request=request)
 
     async with _client(reply, seen) as client:
-        result = await get_product_repair_resources(
+        result = await get_product_repair_guides(
             product=_product(brand="Example", model="Kettle 3000", name="Old kettle"),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
             response=Response(),
         )
 
-    assert result.ifixit is not None
-    assert result.ifixit.query == "Old kettle"
-    assert result.ifixit.available is True
-    assert result.ifixit.search_url == "https://www.ifixit.com/Search?query=Old+kettle"
-    assert len(result.ifixit.guides) == 2
-    assert result.ifixit.source.licence == "CC BY-NC-SA 3.0"
-    assert result.open_repair is not None
-    assert result.open_repair.category == "Kettle"
+    assert result is not None
+    assert result.query == "Old kettle"
+    assert result.status == "available"
+    assert result.search_url == "https://www.ifixit.com/Search?query=Old+kettle"
+    assert len(result.guides) == 2
+    assert result.source.licence == "CC BY-NC-SA 3.0"
     assert len(seen) == 2
 
 
 async def test_endpoint_offers_the_search_link_when_ifixit_is_down() -> None:
-    """An outage leaves the search link and the Open Repair block in place."""
+    """The search link still works during an outage."""
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(502, request=request), seen) as client:
-        result = await get_product_repair_resources(
+        result = await get_product_repair_guides(
             product=_product(name="Example Kettle 3000"),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
             response=Response(),
         )
 
-    assert result.ifixit is not None
-    assert result.ifixit.available is False
-    assert result.ifixit.guides == []
-    assert result.open_repair is not None
+    assert result is not None
+    assert result.status == "unavailable"
+    assert result.guides == []
 
 
 async def test_endpoint_returns_its_database_connection_before_calling_ifixit() -> None:
@@ -548,7 +581,7 @@ async def test_endpoint_returns_its_database_connection_before_calling_ifixit() 
         return httpx.Response(200, json=FICTIONAL_SEARCH, request=request)
 
     async with _client(reply, []) as client:
-        await get_product_repair_resources(
+        await get_product_repair_guides(
             product=_product(name="Example Kettle 3000"),
             session=session,  # ty: ignore[invalid-argument-type]
             http_client=client,
@@ -559,40 +592,61 @@ async def test_endpoint_returns_its_database_connection_before_calling_ifixit() 
 
 
 async def test_endpoint_survives_an_unreadable_ifixit_response() -> None:
-    """A 200 that is not a search response degrades like an outage, keeping the Open Repair block."""
+    """A 200 that is not a search response degrades like an outage."""
     async with _client(lambda request: httpx.Response(200, content=b"<html></html>", request=request), []) as client:
-        result = await get_product_repair_resources(
+        result = await get_product_repair_guides(
             product=_product(name="Example Kettle 3000"),
             session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
             http_client=client,
             response=Response(),
         )
 
-    assert result.ifixit is not None
-    assert result.ifixit.available is False
-    assert result.open_repair is not None
+    assert result is not None
+    assert result.status == "unavailable"
 
 
-def test_endpoint_has_the_public_read_rate_limit() -> None:
-    """Each call can reach iFixit, so the route carries the same limit as the other public reads."""
-    route = next(route for route in repair_router.routes if isinstance(route, APIRoute))
-    assert route.path.endswith("/repair-resources")
-    assert API_READ_RATE_LIMIT_DEPENDENCY in route.dependencies
+def test_repair_guide_lookups_do_not_spend_the_other_read_routes_budget() -> None:
+    """Guide retries draw from a separate bucket from local outcome reads."""
+    routes = {route.path: route for route in repair_router.routes if isinstance(route, APIRoute)}
+    assert API_READ_RATE_LIMIT_DEPENDENCY in routes["/products/{product_id}/repair-outcomes"].dependencies
+    guide_dependencies = routes["/products/{product_id}/repair-guides"].dependencies
+    assert API_REPAIR_GUIDES_RATE_LIMIT_DEPENDENCY in guide_dependencies
+    assert API_READ_RATE_LIMIT_DEPENDENCY not in guide_dependencies
+
+
+async def test_without_an_api_key_offer_only_the_search_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No configured key means no upstream call, even on a cold search."""
+    monkeypatch.setattr(settings, "ifixit_api_key", SecretStr(""))
+    seen: list[httpx.Request] = []
+    response = Response()
+    async with _client(lambda request: httpx.Response(500, request=request), seen) as client:
+        guides = await get_product_repair_guides(
+            product=_product(name="Example Kettle 3000"),
+            session=_Session("Kettle"),  # ty: ignore[invalid-argument-type]
+            http_client=client,
+            response=response,
+        )
+
+    assert guides is not None
+    assert guides.status == "link_only"
+    assert guides.guides == []
+    assert guides.search_url == "https://www.ifixit.com/Search?query=Example+Kettle+3000"
+    assert seen == []
+    assert "no-store" in response.headers["Cache-Control"]
 
 
 async def test_endpoint_with_nothing_to_search_returns_no_ifixit_block() -> None:
     """A product with no name, model or type makes no outside request."""
     seen: list[httpx.Request] = []
     async with _client(lambda request: httpx.Response(500, request=request), seen) as client:
-        result = await get_product_repair_resources(
+        result = await get_product_repair_guides(
             product=_product(product_type_id=None),
             session=_Session(None),  # ty: ignore[invalid-argument-type]
             http_client=client,
             response=Response(),
         )
 
-    assert result.ifixit is None
-    assert result.open_repair is None
+    assert result is None
     assert seen == []
 
 
