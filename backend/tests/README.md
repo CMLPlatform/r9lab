@@ -67,12 +67,18 @@ It lists the functions with more survivors than `tests/mutation-baseline.txt`. F
 missing assertion, or rebaseline with `just mutation-baseline` when the survivor is deliberate (a
 guard for a state that cannot occur).
 
-`just mutation-diff` mutates only the functions your branch changed since it split off
-`origin/main`, in minutes, and fails when one has more survivors than the baseline. Pull requests
-that touch `backend/app/` get that run as the advisory "Mutation Diff" check (mutation-diff.yml).
-It is not a required check, and it cannot see survivors in code the branch left alone, so the
-monthly full run stays.
-`just mutation-diff` deletes `mutants/`, the full run's cache.
+`just mutation-diff` checks mutants that touch lines changed since the branch split off
+`origin/main`. Edits that cannot be mapped to a current line, such as a removed decorator,
+select the whole affected function. It uses the same tests as the full run. The whole-function
+survivor baseline is an upper bound for the selected subset, so passing the diff is not a full
+mutation verdict. Never rebaseline from a diff run.
+
+On ready pull requests that touch backend application code or the mutation setup, the advisory
+**Mutation Diff** check runs two workers and gives mutmut 20 minutes. Download the mutation reports
+for the selected IDs, their outcomes and the run log.
+An incomplete run is reported separately from a completed run with survivors above baseline.
+The monthly sweep checks all mutants. `just mutation-diff` deletes `mutants/` before a nonempty
+run so verdicts from earlier tests cannot pass the check.
 
 A full run is heavy, so leave it to the Ops job. Locally it runs at low priority on half the cores
 (set `MUTMUT_JOBS` to change that). Pass mutant globs to narrow a local run:

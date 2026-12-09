@@ -107,30 +107,64 @@ mutation *mutants:
     done
     docker exec "$container" pg_isready -h 127.0.0.1 -U postgres -q
     # Low priority on half the cores by default, so a dev machine stays usable.
-    nice -n 10 uv run mutmut run --max-children "${MUTMUT_JOBS:-$(( ($(nproc) + 1) / 2 ))}" {{ mutants }}
-    mkdir -p reports/mutation
-    uv run mutmut results | sed -n 's/^ *\(.*\): survived$/\1/p' | sort > reports/mutation/survivors.txt
+    run=(uv run --frozen --all-groups mutmut run --max-children "${MUTMUT_JOBS:-$(( ($(nproc) + 1) / 2 ))}" {{ mutants }})
+    if [ -n "${MUTMUT_BUDGET:-}" ]; then
+        # Stop the whole worker group; a surviving child could keep the log pipe open.
+        run=(timeout --verbose --signal=KILL "$MUTMUT_BUDGET" "${run[@]}")
+    fi
+    time nice -n 10 "${run[@]}"
+    report=${MUTMUT_REPORT_DIR:-reports/mutation}
+    mkdir -p "$report"
+    uv run --frozen --all-groups mutmut results | sed -n 's/^ *\(.*\): survived$/\1/p' | sort > "$report/survivors.txt"
     # Mutant numbers shift whenever a function changes, so compare survivor counts per function.
-    sed 's/__mutmut_[0-9]*$//' reports/mutation/survivors.txt | sort | uniq -c \
+    sed 's/__mutmut_[0-9]*$//' "$report/survivors.txt" | sort | uniq -c \
         | awk 'FILENAME == ARGV[1] { base[$2] = $1; next } $1 > base[$2] { print $2, base[$2] + 0, "->", $1 }' \
-            tests/mutation-baseline.txt - > reports/mutation/new-survivors.txt
-    echo "$(wc -l < reports/mutation/survivors.txt) survivors; functions above baseline:"
-    cat reports/mutation/new-survivors.txt
+            tests/mutation-baseline.txt - > "$report/new-survivors.txt"
+    echo "$(wc -l < "$report/survivors.txt") survivors; functions above baseline:"
+    cat "$report/new-survivors.txt"
 
-# The same run for the functions this branch changed since it split off a git ref (default
-# origin/main): minutes, not hours. Fails when one of them has more survivors than the
-# baseline; the full run still finds survivors in code the branch left alone.
-[doc('Mutation testing over the functions this branch changed, failing on survivors beyond the baseline')]
+# Check the mutants that touch changed lines. The whole-function baseline is an upper
+# bound for this subset. The full run still checks mutations outside the diff.
+[doc('Mutation testing over changed lines, failing on incomplete runs or survivors beyond the baseline')]
 mutation-diff base='origin/main':
     #!/usr/bin/env bash
     set -euo pipefail
-    patterns=$(uv run python scripts/mutation_diff.py "$(git merge-base {{ base }} HEAD)")
-    if [ -z "$patterns" ]; then echo "no changed function in a mutated module"; exit 0; fi
-    # A cached verdict outlives a change to the tests, so start clean.
+    report=reports/mutation/diff
+    mkdir -p "$report"
+    rm -f "$report"/{selected,all-results,selected-results,survivors,new-survivors}.txt "$report/mutation.log"
+    echo incomplete > "$report/status.txt"
+    base=$(git merge-base {{ quote(base) }} HEAD)
+    uv run --frozen --all-groups python scripts/mutation_diff.py "$base" > "$report/selected.txt"
+    if [ ! -s "$report/selected.txt" ]; then
+        echo no-targets > "$report/status.txt"
+        echo "no mutants touch changed code"
+        exit 0
+    fi
+    # Keep PR reports independent of prior full or partial runs.
     rm -rf mutants
     set -f
-    {{ just_executable() }} --justfile {{ justfile() }} mutation $patterns
-    test ! -s reports/mutation/new-survivors.txt
+    printf 'Base %s, head %s, %s selected mutants\n' "$base" "$(git rev-parse HEAD)" "$(wc -l < "$report/selected.txt")" | tee "$report/mutation.log"
+    status=0
+    # shellcheck disable=SC2046 # one mutant name per line, with globbing disabled
+    MUTMUT_REPORT_DIR="$report" {{ just_executable() }} --justfile {{ justfile() }} mutation $(cat "$report/selected.txt") 2>&1 | tee -a "$report/mutation.log" || status=$?
+    export_status=0
+    if [ -d mutants ]; then
+        uv run --frozen --all-groups mutmut results --all true > "$report/all-results.txt" 2>> "$report/mutation.log" || export_status=$?
+    fi
+    if [ "$status" -ne 0 ]; then
+        echo "Mutation diff incomplete: mutation command exited $status" | tee -a "$report/mutation.log" >&2
+        exit 3
+    fi
+    if [ "$export_status" -ne 0 ]; then
+        echo "Mutation diff incomplete: could not export verdicts (exit $export_status)" | tee -a "$report/mutation.log" >&2
+        exit 3
+    fi
+    uv run --frozen --all-groups python scripts/mutation_diff_report.py 2>&1 | tee -a "$report/mutation.log"
+    if [ -s "$report/new-survivors.txt" ]; then
+        echo regression > "$report/status.txt"
+        exit 1
+    fi
+    echo passed > "$report/status.txt"
 
 # Mutation testing of the dataset release script, run from a copy whose own [tool.mutmut]
 # leaves the app config alone. Fails while a function that gates what a release publishes
