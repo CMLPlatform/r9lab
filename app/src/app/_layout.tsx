@@ -3,7 +3,7 @@ import '../../global.css';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
-import { focusManager, QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient, useMutationState } from '@tanstack/react-query';
 import {
   PersistQueryClientProvider,
   removeOldestQuery,
@@ -36,6 +36,7 @@ import { TopNav } from '@/components/base/TopNav';
 import { ActiveStreamBanner } from '@/components/cameras/ActiveStreamBanner';
 import { AuthProvider } from '@/context/AuthProvider';
 import { useAuth } from '@/context/auth';
+import { SessionMutationCache } from '@/context/SessionMutationCache';
 import { useStreamSession } from '@/context/streamSession';
 import { ThemeModeProvider } from '@/context/ThemeModeProvider';
 import { useEffectiveColorScheme } from '@/context/themeMode';
@@ -48,7 +49,11 @@ import {
   saveProductMutationFn,
 } from '@/features/products/queries';
 import { registerNativeOnlineListener } from '@/services/nativeOnline';
-import { serializePersistedClient, shouldDehydrateQuery } from '@/services/persistedQueryCache';
+import {
+  deserializePersistedClient,
+  serializePersistedClient,
+  shouldDehydrateQuery,
+} from '@/services/persistedQueryCache';
 import { QUERY_CACHE_STORAGE_KEY } from '@/services/storage';
 import { AppThemeProvider } from '@/theme/AppThemeProvider';
 import { createNavigationThemes, getAppTheme } from '@/theme/themes';
@@ -91,6 +96,7 @@ registerNativeOnlineListener();
 z.config({ jitless: true });
 
 const queryClient = new QueryClient({
+  mutationCache: new SessionMutationCache(),
   defaultOptions: {
     queries: {
       staleTime: 30_000,
@@ -112,12 +118,9 @@ const persister = createAsyncStoragePersister({
   // Drop the oldest query when a persisted write fails (storage quota).
   retry: removeOldestQuery,
   serialize: serializePersistedClient,
+  deserialize: deserializePersistedClient,
   throttleTime: 5000,
 });
-
-function resumePausedMutations() {
-  return queryClient.resumePausedMutations();
-}
 
 export default function RootLayout() {
   return (
@@ -250,11 +253,26 @@ function AppShell() {
     <View style={{ flex: 1 }}>
       <AppBackground overlay={overlay} />
       <TopNav />
-      <OfflineBanner />
+      <SaveStatusBanner />
       <AppStack />
       <ActiveStreamBanner />
       <KeyboardShortcutsDialog groups={PRODUCT_SHORTCUT_GROUPS} />
     </View>
+  );
+}
+
+function SaveStatusBanner() {
+  const { checkingSession, retrySession } = useAuth();
+  const pausedSaves = useMutationState({
+    filters: { mutationKey: SAVE_PRODUCT_MUTATION_KEY, status: 'pending' },
+    select: (mutation) => mutation.state.isPaused,
+  });
+  return (
+    <OfflineBanner
+      checkingSession={checkingSession}
+      hasQueuedSaves={pausedSaves.some(Boolean)}
+      retrySession={retrySession}
+    />
   );
 }
 
@@ -270,9 +288,6 @@ export function Providers({ children }: { children: ReactNode }) {
         // offline capture still dehydrates.
         dehydrateOptions: { shouldDehydrateQuery },
       }}
-      // Restoring only repopulates caches; paused mutations stay paused until
-      // asked. onlineManager gates the network call, so this is a no-op offline.
-      onSuccess={resumePausedMutations}
     >
       <AuthProvider>
         <ThemeModeProvider>

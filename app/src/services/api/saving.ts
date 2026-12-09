@@ -136,17 +136,29 @@ export async function saveProduct(
   originalVideos: Product['videos'] = [],
   // Creates only; PATCH updates are idempotent.
   idempotencyKey?: string,
+  viewerId?: string,
 ): Promise<number> {
+  const send: typeof fetchWithAuth = viewerId
+    ? (url, options) =>
+        fetchWithAuth(url, {
+          ...options,
+          headers: { ...options?.headers, 'X-Expected-Viewer': viewerId },
+        })
+    : fetchWithAuth;
   if (typeof product.id !== 'number') {
-    return await saveNewProduct(product, idempotencyKey);
+    return await saveNewProduct(send, product, idempotencyKey);
   }
-  return await updateProduct(product, originalImages, originalVideos);
+  return await updateProduct(send, product, originalImages, originalVideos);
 }
 
-async function saveNewProduct(product: Product, idempotencyKey?: string): Promise<number> {
+async function saveNewProduct(
+  send: typeof fetchWithAuth,
+  product: Product,
+  idempotencyKey?: string,
+): Promise<number> {
   const url = isComponent(product) ? componentCreateUrl(product) : new URL(`${baseUrl}/products`);
 
-  const response = await fetchWithAuth(url, {
+  const response = await send(url, {
     method: 'POST',
     headers: idempotencyKey ? { ...JSON_HEADERS, 'Idempotency-Key': idempotencyKey } : JSON_HEADERS,
     body: JSON.stringify(toProductPayload(product)),
@@ -157,7 +169,10 @@ async function saveNewProduct(product: Product, idempotencyKey?: string): Promis
   product.id = data.id;
 
   try {
-    await Promise.all([updateProductImages(product, []), updateProductVideos(product, [])]);
+    await Promise.all([
+      updateProductImages(send, product, []),
+      updateProductVideos(send, product, []),
+    ]);
   } catch (err) {
     throw new MediaSyncError(data.id, err);
   }
@@ -181,13 +196,14 @@ export function isEditConflict(err: unknown): boolean {
 }
 
 async function updateProduct(
+  send: typeof fetchWithAuth,
   product: Product,
   originalImages: Product['images'],
   originalVideos: Product['videos'],
 ): Promise<number> {
   const id = product.id as number;
   const version = Math.max(product.version ?? 1, savedVersions.get(id) ?? 0);
-  const productRes = await fetchWithAuth(productRootUrl(product), {
+  const productRes = await send(productRootUrl(product), {
     method: 'PATCH',
     headers: { ...JSON_HEADERS, 'If-Match': `"${version}"` },
     body: JSON.stringify(toProductPayload(product)),
@@ -202,8 +218,8 @@ async function updateProduct(
   // The PATCH already landed, so a media failure is partial, not a failed save.
   try {
     await Promise.all([
-      updateProductImages(product, originalImages),
-      updateProductVideos(product, originalVideos),
+      updateProductImages(send, product, originalImages),
+      updateProductVideos(send, product, originalVideos),
     ]);
   } catch (err) {
     throw new MediaSyncError(saved.id, err);
@@ -212,7 +228,11 @@ async function updateProduct(
   return saved.id;
 }
 
-async function updateProductImages(product: Product, originalImages: Product['images']) {
+async function updateProductImages(
+  send: typeof fetchWithAuth,
+  product: Product,
+  originalImages: Product['images'],
+) {
   const currentImages = originalImages ?? [];
   const productImages = product.images ?? [];
   const imagesToDelete = currentImages.filter((img) => !productImages.some((i) => i.id === img.id));
@@ -221,7 +241,7 @@ async function updateProductImages(product: Product, originalImages: Product['im
   await Promise.all(
     imagesToDelete
       .filter((img) => img.id !== undefined)
-      .map((img) => deleteImage(product, img as { id: string })),
+      .map((img) => deleteImage(send, product, img as { id: string })),
   );
 
   try {
@@ -231,15 +251,15 @@ async function updateProductImages(product: Product, originalImages: Product['im
         setImageUploadProgress({ current: i + 1, total: imagesToAdd.length });
       }
       // biome-ignore lint/performance/noAwaitInLoops: sequential, because parallel large uploads overwhelm the server.
-      await addImage(product, imagesToAdd[i]);
+      await addImage(send, product, imagesToAdd[i]);
     }
   } finally {
     setImageUploadProgress(null);
   }
 }
 
-async function deleteImage(product: Product, image: { id: string }) {
-  const response = await fetchWithAuth(productImageUrl(product, image.id), {
+async function deleteImage(send: typeof fetchWithAuth, product: Product, image: { id: string }) {
+  const response = await send(productImageUrl(product, image.id), {
     method: 'DELETE',
     headers: ACCEPT_HEADERS,
   });
@@ -271,6 +291,7 @@ function imageFilename(mimeType: string): string {
 }
 
 async function addImage(
+  send: typeof fetchWithAuth,
   product: Product,
   image: { url: string; description: string; id?: string },
 ) {
@@ -297,7 +318,7 @@ async function addImage(
     body.append('file', blob, imageFilename(blob.type));
   }
 
-  const response = await fetchWithAuth(url, {
+  const response = await send(url, {
     method: 'POST',
     headers: ACCEPT_HEADERS,
     body: body,
@@ -335,7 +356,11 @@ function dataURItoBlob(dataURI: string) {
   return new Blob([ab], { type: mimeString });
 }
 
-async function updateProductVideos(product: Product, originalVideos: Product['videos']) {
+async function updateProductVideos(
+  send: typeof fetchWithAuth,
+  product: Product,
+  originalVideos: Product['videos'],
+) {
   // Videos live only on base products.
   if (isComponent(product)) return;
 
@@ -358,7 +383,7 @@ async function updateProductVideos(product: Product, originalVideos: Product['vi
     ...videosToDelete
       .filter((vid) => vid.id)
       .map(async (vid) => {
-        const response = await fetchWithAuth(videoUrl(vid), {
+        const response = await send(videoUrl(vid), {
           method: 'DELETE',
           headers: ACCEPT_HEADERS,
         });
@@ -367,7 +392,7 @@ async function updateProductVideos(product: Product, originalVideos: Product['vi
     ...videosToUpdate
       .filter((vid) => vid.id)
       .map(async (vid) => {
-        const response = await fetchWithAuth(videoUrl(vid), {
+        const response = await send(videoUrl(vid), {
           method: 'PATCH',
           headers: JSON_HEADERS,
           body: JSON.stringify({ url: vid.url, description: vid.description, title: vid.title }),
@@ -378,7 +403,7 @@ async function updateProductVideos(product: Product, originalVideos: Product['vi
 
   for (const vid of videosToAdd) {
     // biome-ignore lint/performance/noAwaitInLoops: sequential, to mirror image uploads.
-    const response = await fetchWithAuth(new URL(`${baseUrl}/products/${product.id}/videos`), {
+    const response = await send(new URL(`${baseUrl}/products/${product.id}/videos`), {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify({ url: vid.url, description: vid.description, title: vid.title }),

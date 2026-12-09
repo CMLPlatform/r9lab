@@ -140,6 +140,29 @@ describe('authUser', () => {
     expect(setWebSessionFlag).not.toHaveBeenCalled();
   });
 
+  it.each([401, 403])(
+    'ignores an earlier %i after a newer lookup confirms the viewer',
+    async (status) => {
+      let rejectOlder!: (value: Response) => void;
+      fetchWithAuth.mockReturnValueOnce(
+        new Promise((resolve) => {
+          rejectOlder = resolve;
+        }),
+      );
+      const older = getUser(true);
+      fetchWithAuth.mockResolvedValueOnce({ ok: true, json: async () => RAW_USER } as never);
+      const latest = await getUser(true);
+
+      rejectOlder({ ok: false, status } as Response);
+      await expect(older).resolves.toBe(latest);
+      const { setWebSessionFlag } = jest.requireMock('@/services/api/auth/authSession') as {
+        setWebSessionFlag: jest.Mock;
+      };
+      expect(setWebSessionFlag).toHaveBeenCalledWith(true);
+      expect(setWebSessionFlag).not.toHaveBeenCalledWith(false);
+    },
+  );
+
   it('clears the web session flag when /users/me rejects with 401', async () => {
     const { setWebSessionFlag } = jest.requireMock('@/services/api/auth/authSession') as {
       setWebSessionFlag: jest.Mock;

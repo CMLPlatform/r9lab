@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { Card } from '@/components/base/Card';
 import { FADE_ENTER } from '@/components/base/motion';
@@ -24,7 +23,11 @@ import type { ProductFilter } from '@/features/products/useProductsScreen';
 import { useAppTheme } from '@/theme/appThemeContext';
 import type { Product } from '@/types/Product';
 import { NewProductPill } from './InlinePills';
-import { PRODUCTS_LIST_FAB_CLEARANCE, productsScreenStyles as styles } from './shared';
+import {
+  PRODUCTS_LIST_FAB_CLEARANCE,
+  type ProductCreationState,
+  productsScreenStyles as styles,
+} from './shared';
 
 type ProductsHeaderFadeProps = {
   headerBottom: number;
@@ -45,10 +48,9 @@ type ProductsListContentProps = {
   searchQuery: string;
   /** A date, brand, type, components or completeness filter is narrowing the list. */
   isFiltered: boolean;
-  isAuthenticated: boolean;
+  creationState: ProductCreationState;
   /** The fetch failed: the error banner speaks, so the empty copy would contradict it. */
   hasError: boolean;
-  onClearFilters: () => void;
   onScroll: FlatListProps<Product>['onScroll'];
   onRefresh: () => Promise<unknown>;
   onFetchNextPage: () => void;
@@ -90,6 +92,32 @@ function GridCell({ numColumns, children }: PropsWithChildren<{ numColumns: numb
   return <View style={{ width: `${100 / numColumns}%` as DimensionValue }}>{children}</View>;
 }
 
+function EmptyCatalogMessage({
+  creationState,
+  mine,
+}: {
+  creationState: ProductCreationState;
+  mine: boolean;
+}) {
+  if (creationState === 'guest') {
+    return (
+      <AppText className="text-center">No products available yet. Sign in to add your own.</AppText>
+    );
+  }
+  return (
+    <AppText className="text-center" style={styles.emptyStateText}>
+      {mine ? "You haven't created any products yet." : 'No products yet.'}{' '}
+      {creationState === 'unverified' ? (
+        'Verify your email to add a product.'
+      ) : (
+        <>
+          Tap the <NewProductPill /> button to add {mine ? 'your first one' : 'the first one'}.
+        </>
+      )}
+    </AppText>
+  );
+}
+
 export function ProductsListContent({
   numColumns,
   products,
@@ -101,15 +129,17 @@ export function ProductsListContent({
   hasNextPage,
   searchQuery,
   isFiltered,
-  isAuthenticated,
+  creationState,
   hasError,
-  onClearFilters,
   onScroll,
   onRefresh,
   onFetchNextPage,
 }: ProductsListContentProps) {
   const theme = useAppTheme();
   const showOwner = filterMode === 'all';
+  const term = searchQuery.trim();
+  const narrowed =
+    isFiltered || (creationState !== 'guest' && filterMode === 'mine' && term.length > 0);
   const listBottomInset = useProductsListBottomInset();
 
   // Own the spinner state: RefreshControl.refreshing must reflect only a
@@ -193,22 +223,18 @@ export function ProductsListContent({
         contentContainerStyle={{ paddingBottom: listBottomInset, flexGrow: 1 }}
         ListFooterComponent={listFooter}
         ListEmptyComponent={
-          hasError ? null : searchQuery.trim() || isFiltered ? (
+          hasError ? null : term || narrowed ? (
             <View className="items-center gap-3 p-6" testID="products-empty-state">
               <AppText accessibilityLiveRegion="polite" className="text-center">
-                {searchQuery.trim().length === 1
+                {term.length === 1
                   ? `Type at least ${MIN_SEARCH_LENGTH} characters to search.`
-                  : searchQuery.trim()
-                    ? isFiltered
+                  : term
+                    ? narrowed
                       ? 'No products match this search and these filters.'
                       : 'No products match your search.'
                     : 'No products match these filters.'}
               </AppText>
-              {isFiltered ? (
-                <AppButton variant="outline" onPress={onClearFilters}>
-                  Clear filters
-                </AppButton>
-              ) : searchQuery.trim().length >= MIN_SEARCH_LENGTH ? (
+              {!narrowed && term.length >= MIN_SEARCH_LENGTH ? (
                 <AppText className="text-center" style={styles.emptyStateText}>
                   Try a brand or model number.
                 </AppText>
@@ -230,18 +256,7 @@ export function ProductsListContent({
                   contentFit="contain"
                 />
               </View>
-              {!isAuthenticated ? (
-                <AppText>No products available yet. Sign in to add your own.</AppText>
-              ) : filterMode === 'mine' ? (
-                <AppText className="text-center" style={styles.emptyStateText}>
-                  You haven&apos;t created any products yet. Tap the <NewProductPill /> button to
-                  add your first one.
-                </AppText>
-              ) : (
-                <AppText className="text-center" style={styles.emptyStateText}>
-                  No products yet. Tap the <NewProductPill /> button to add the first one.
-                </AppText>
-              )}
+              <EmptyCatalogMessage creationState={creationState} mine={filterMode === 'mine'} />
             </View>
           )
         }

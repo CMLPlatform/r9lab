@@ -73,6 +73,8 @@ export function ExportMenu({ label, productId, query }: ExportMenuProps) {
           onPress={open}
           loading={busy}
           aria-busy={busy}
+          aria-haspopup="menu"
+          aria-expanded={visible}
           accessibilityLabel={label}
         >
           {busy ? null : (

@@ -117,5 +117,5 @@ export async function deleteAccount(currentPassword?: string, mfaCode?: string):
     await throwFromResponse(response, "Couldn't delete your account. Try again.");
   }
   // The server already revoked every session; drop the local copies too.
-  await clearCachedAuthState();
+  await clearCachedAuthState(true);
 }

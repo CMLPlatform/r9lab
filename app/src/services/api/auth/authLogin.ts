@@ -131,7 +131,7 @@ export async function logout(): Promise<void> {
   } catch (err) {
     logError('[Logout Fetch Error]:', err);
   } finally {
-    await clearCachedAuthState();
+    await clearCachedAuthState(true);
   }
 }
 
@@ -149,7 +149,7 @@ export async function revokeAllSessions(): Promise<void> {
   } catch (err) {
     logError('[Revoke All Sessions Fetch Error]:', err);
   } finally {
-    await clearCachedAuthState();
+    await clearCachedAuthState(true);
   }
 }
 

@@ -63,6 +63,10 @@ A key is replayed only when the retry matches the original:
 
 A retry that arrives while the first request is still running returns `409`. If the idempotency store is unreachable, the request fails closed with `503`. Stored responses expire after one hour.
 
+The app also sends `X-Expected-Viewer` on product and media saves. The value is the ID of the account that prepared the save. If the authenticated account differs, the API returns `403` without applying the write. This protects queued edits when the session changes. The header does not grant access and callers that do not queue writes can omit it.
+
+Before sending queued saves, the app checks the session. A temporary failure leaves the saves queued. Reconnecting, returning to the app, or choosing **Retry session** checks again.
+
 Updates (`PATCH /v1/products/{id}`, `PATCH /v1/components/{id}`) require an `If-Match` header carrying the record's `version` field from its last read, quoted: `If-Match: "3"`. This stops two editors, or one editor's queued offline save, from silently overwriting each other:
 
 - a missing `If-Match` header returns `428`

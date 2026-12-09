@@ -5,12 +5,21 @@ import type { User } from '@/types/User';
 import { logError } from '@/utils/logging';
 import { mapApiUserToUser, shouldSkipUserFetch } from './authHelpers';
 import { fetchWithAuth } from './authRefresh';
-import { authRuntime } from './authRuntime';
+import { authRuntime, type ViewerSession } from './authRuntime';
 import { hasWebSessionFlag, setWebSessionFlag } from './authSession';
 
-export async function getUser(forceRefresh = false): Promise<User | undefined> {
+const SIGNED_OUT = { status: 'signed-out' } as const;
+const REJECTED = { status: 'signed-out', rejected: true } as const;
+const UNAVAILABLE = { status: 'unavailable' } as const;
+
+function cachedViewer(): ViewerSession {
+  if (authRuntime.user) return { status: 'confirmed', viewer: authRuntime.user };
+  return authRuntime.explicitlyLoggedOut ? SIGNED_OUT : UNAVAILABLE;
+}
+
+export async function checkViewer(forceRefresh = true): Promise<ViewerSession> {
   try {
-    if (authRuntime.user && !forceRefresh) return authRuntime.user;
+    if (authRuntime.user && !forceRefresh) return cachedViewer();
 
     if (
       shouldSkipUserFetch({
@@ -20,7 +29,7 @@ export async function getUser(forceRefresh = false): Promise<User | undefined> {
         hasWebSession: hasWebSessionFlag(),
       })
     ) {
-      return;
+      return SIGNED_OUT;
     }
 
     if (authRuntime.getUserPromise && !forceRefresh) {
@@ -28,45 +37,48 @@ export async function getUser(forceRefresh = false): Promise<User | undefined> {
     }
 
     const sequence = ++authRuntime.getUserSequence;
-    const promise = (async (): Promise<User | undefined> => {
+    const promise = (async (): Promise<ViewerSession> => {
       const capturedGeneration = authRuntime.authGeneration;
       const url = new URL(`${API_URL}/users/me`);
       const response = await fetchWithAuth(url, {
         method: 'GET',
         headers: { Accept: 'application/json' },
+        rejectUnavailableRefresh: true,
       });
 
+      if (authRuntime.authGeneration !== capturedGeneration) {
+        return authRuntime.explicitlyLoggedOut ? REJECTED : UNAVAILABLE;
+      }
+      if (authRuntime.getUserSequence !== sequence) return cachedViewer();
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
-          // Definitive rejection: the session is gone.
+          authRuntime.user = undefined;
           setWebSessionFlag(false);
-        } else {
-          // Transient server error; keep the session flag so later
-          // fetches retry instead of treating the user as signed out.
-          logError('[GetUser] HTTP', response.status);
+          return REJECTED;
         }
-        return;
+        logError('[GetUser] HTTP', response.status);
+        return UNAVAILABLE;
       }
-
-      if (authRuntime.authGeneration !== capturedGeneration) return;
 
       const data = (await response.json().catch((err: unknown) => {
         logError('[GetUser] Failed to parse response:', err);
         return;
       })) as ApiUserRead | undefined;
-      if (!data) return;
+      if (!data) return UNAVAILABLE;
 
       // Re-check after the parse await: a logout may have landed meanwhile.
-      if (authRuntime.authGeneration !== capturedGeneration) return;
+      if (authRuntime.authGeneration !== capturedGeneration) {
+        return authRuntime.explicitlyLoggedOut ? REJECTED : UNAVAILABLE;
+      }
 
       // A newer getUser started meanwhile; do not overwrite fresher data.
-      if (authRuntime.getUserSequence !== sequence) return authRuntime.user;
+      if (authRuntime.getUserSequence !== sequence) return cachedViewer();
 
       authRuntime.user = mapApiUserToUser(data);
       // A session demonstrably exists: re-enable the transparent 401 refresh.
       authRuntime.explicitlyLoggedOut = false;
       setWebSessionFlag(true);
-      return authRuntime.user;
+      return cachedViewer();
     })();
 
     authRuntime.getUserPromise = promise;
@@ -78,6 +90,11 @@ export async function getUser(forceRefresh = false): Promise<User | undefined> {
     }
   } catch (error) {
     logError('[GetUser Fetch Error]:', error);
-    return;
+    return UNAVAILABLE;
   }
+}
+
+export async function getUser(forceRefresh = false): Promise<User | undefined> {
+  const session = await checkViewer(forceRefresh);
+  return session.status === 'confirmed' ? session.viewer : undefined;
 }

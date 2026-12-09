@@ -688,9 +688,11 @@ describe('Authentication API Service', () => {
         expect(auth.getCachedUser()).toMatchObject({ username: 'webuser', email: 'u@e.com' });
       });
 
-      it('returns undefined and clears session flag when response is not ok', async () => {
+      it('returns undefined and clears the session flag when refresh is rejected', async () => {
         mockSessionStorage.setItem('web_has_session', '1');
-        fetchMock().mockResolvedValueOnce(mockResponse(401, {}, false) as Response);
+        fetchMock()
+          .mockResolvedValueOnce(mockResponse(401, {}, false) as Response)
+          .mockResolvedValueOnce(mockResponse(401, {}, false) as Response);
 
         const user = await auth.getUser(true);
 

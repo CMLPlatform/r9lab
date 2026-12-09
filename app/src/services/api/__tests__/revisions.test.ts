@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { HttpResponse, http } from 'msw';
 import { API_URL } from '@/config';
 import { authRuntime } from '@/services/api/auth/authRuntime';
 import { getRevisions } from '@/services/api/products';
-import { server } from '@/test-utils/index';
+import { mockPlatform, restorePlatform, server } from '@/test-utils/index';
 
 function captureAuthorization(): { header: string | null | undefined } {
   const seen: { header: string | null | undefined } = { header: undefined };
@@ -19,6 +19,8 @@ function captureAuthorization(): { header: string | null | undefined } {
 describe('getRevisions', () => {
   afterEach(() => {
     authRuntime.token = undefined;
+    restorePlatform();
+    jest.restoreAllMocks();
   });
 
   // Native has no session cookie: without the token the owner gets the redacted view.
@@ -31,12 +33,18 @@ describe('getRevisions', () => {
     expect(seen.header).toBe('Bearer tok-123');
   });
 
-  it('sends no token when signed out', async () => {
+  it('omits cookies and the access token on a guest history request', async () => {
+    mockPlatform('web');
     authRuntime.token = 'tok-123';
     const seen = captureAuthorization();
+    const fetch = jest.spyOn(globalThis, 'fetch');
 
     await getRevisions(42, 'product', false);
 
     expect(seen.header).toBeNull();
+    expect(fetch).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ credentials: 'omit' }),
+    );
   });
 });

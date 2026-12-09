@@ -27,8 +27,8 @@ function renderList({
   numColumns = 1,
   isFiltered = false,
   searchQuery = '',
-  onClearFilters = jest.fn(),
   hasError = false,
+  creationState = 'verified',
 }: {
   isFetchingNextPage?: boolean;
   hasNextPage?: boolean;
@@ -40,8 +40,8 @@ function renderList({
   numColumns?: number;
   isFiltered?: boolean;
   searchQuery?: string;
-  onClearFilters?: () => void;
   hasError?: boolean;
+  creationState?: 'verified' | 'unverified' | 'guest';
 } = {}) {
   return renderWithProviders(
     <ProductsListContent
@@ -54,9 +54,8 @@ function renderList({
       total={total}
       hasNextPage={hasNextPage}
       searchQuery={searchQuery}
-      onClearFilters={onClearFilters}
       isFiltered={isFiltered}
-      isAuthenticated
+      creationState={creationState}
       hasError={hasError}
       onScroll={undefined}
       onRefresh={onRefresh}
@@ -106,24 +105,19 @@ describe('ProductsListContent empty state with filters', () => {
     expect(screen.queryByText('No products yet. Tap the ', { exact: false })).toBeNull();
   });
 
-  it('distinguishes a combined empty result and offers to clear only filters', async () => {
-    const onClearFilters = jest.fn();
+  it('distinguishes a combined empty result', async () => {
     await renderList({
       products: [],
       total: 0,
       searchQuery: 'VX430',
       isFiltered: true,
-      onClearFilters,
     });
     expect(screen.getByText('No products match this search and these filters.')).toBeOnTheScreen();
-    fireEvent.press(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
   it('suggests a brand or model when search alone has no results', async () => {
     await renderList({ products: [], total: 0, searchQuery: 'VX430' });
     expect(screen.getByText('Try a brand or model number.')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 });
 
@@ -323,6 +317,14 @@ describe('ProductsListContent empty state', () => {
     await renderList({ products: [], total: 0 });
     expect(
       screen.getByText('No products yet. Tap the New product button to add the first one.'),
+    ).toBeOnTheScreen();
+  });
+
+  it('directs an unverified contributor to verify their email before adding a product', async () => {
+    await renderList({ products: [], total: 0, creationState: 'unverified' });
+
+    expect(
+      screen.getByText('No products yet. Verify your email to add a product.'),
     ).toBeOnTheScreen();
   });
 

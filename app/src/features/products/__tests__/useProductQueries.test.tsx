@@ -10,6 +10,7 @@ import {
 import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react-native';
 import type React from 'react';
 import { DialogContext } from '@/components/base/dialogContext';
+import { AuthContext } from '@/context/auth';
 import { baseProductQueryOptions, componentQueryOptions } from '@/features/product-entity/queries';
 import {
   brandsSearchQueryOptions,
@@ -17,6 +18,7 @@ import {
   productsInfiniteQueryOptions,
   productTypesSearchQueryOptions,
   ResumedSaveNotice,
+  saveProductMutationFn,
   useDeleteProductMutation,
   userProductsInfiniteQueryOptions,
   useSaveProductMutation,
@@ -31,7 +33,7 @@ import {
 import { searchProductBrands, searchProductTypes } from '@/services/api/productTypes';
 import { deleteProduct, MediaSyncError, saveProduct } from '@/services/api/saving';
 import { baseProduct } from '@/test-utils/fixtures';
-import { renderWithProviders } from '@/test-utils/index';
+import { mockUser, renderWithProviders } from '@/test-utils/index';
 import type { Product } from '@/types/Product';
 
 type ProductsModule = typeof import('@/services/api/products');
@@ -69,8 +71,13 @@ const queryClient = new QueryClient({
   },
 });
 
+const viewer = mockUser();
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  <QueryClientProvider client={queryClient}>
+    <AuthContext.Provider value={{ user: viewer, isLoading: false, refetch: async () => viewer }}>
+      {children}
+    </AuthContext.Provider>
+  </QueryClientProvider>
 );
 
 describe('useProductQueries', () => {
@@ -367,7 +374,13 @@ describe('useProductQueries', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(saveProduct).toHaveBeenCalled();
+    expect(saveProduct).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'New' }),
+      [],
+      [],
+      undefined,
+      viewer.id,
+    );
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ['baseProduct', mockSavedId] }),
     );
@@ -376,6 +389,16 @@ describe('useProductQueries', () => {
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ['publicProfile'] }),
     );
+  });
+
+  it('does not send a restored save that was queued without an account', async () => {
+    mockedSaveProduct.mockClear();
+    await expect(
+      Promise.resolve().then(() =>
+        saveProductMutationFn({ product: newProductDraft, originalImages: [], originalVideos: [] }),
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'ViewerChangedError' });
+    expect(saveProduct).not.toHaveBeenCalled();
   });
 
   it('useSaveProductMutation invalidates the component cache and the parent when saving a component', async () => {
@@ -625,6 +648,27 @@ describe('useProductQueries', () => {
     expect(keysUsed).toEqual(['fixed-key-123', 'fixed-key-123']);
   });
 
+  it('keeps an offline draft tied to its account while the session is being checked', async () => {
+    await act(() => onlineManager.setOnline(false));
+    mockedSaveProduct.mockResolvedValue(999);
+    const checking = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider
+          value={{ user: viewer, isLoading: true, refetch: async () => viewer }}
+        >
+          {children}
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+    const { result } = await renderHook(() => useSaveProductMutation(), { wrapper: checking });
+    const product = { ...newProductDraft, name: 'Offline capture' };
+    result.current.mutate({ product, originalImages: [], originalVideos: [] });
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    await act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockedSaveProduct).toHaveBeenCalledWith(product, [], [], undefined, viewer.id);
+  });
+
   it('pauses offline instead of failing or firing, then sends the POST on reconnect', async () => {
     await act(() => onlineManager.setOnline(false));
     mockedSaveProduct.mockResolvedValue(999);
@@ -747,6 +791,31 @@ describe('useProductQueries', () => {
     expect(
       await screen.findByText('"Toaster" was not created', { exact: false }),
     ).toBeOnTheScreen();
+  });
+
+  it('does not disclose the name of a restored save belonging to a different account', async () => {
+    const alert = jest.fn();
+    const dialog = { alert, input: jest.fn(), toast: jest.fn() };
+    const noticeWrapper = ({ children }: { children: React.ReactNode }) => (
+      <DialogContext.Provider value={dialog}>{wrapper({ children })}</DialogContext.Provider>
+    );
+    await renderHook(() => ResumedSaveNotice(), { wrapper: noticeWrapper });
+
+    onResumedSaveError(queryClient)(
+      new ApiError('This save belongs to a different account.', 403, 'ViewerChangedError'),
+      {
+        product: { ...baseProduct, id: undefined, name: 'Kettle' },
+        originalImages: [],
+        originalVideos: [],
+      },
+    );
+
+    expect(alert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Queued items discarded',
+        message: expect.not.stringContaining('Kettle'),
+      }),
+    );
   });
 
   it('alerts when a restored save landed but its photos failed', async () => {

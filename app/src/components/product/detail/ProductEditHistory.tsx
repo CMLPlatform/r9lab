@@ -28,16 +28,27 @@ function editorLabel(revision: ApiProductRevision): string {
   return revision.by_moderator ? 'A moderator' : 'Unknown editor';
 }
 
+function weightChange(revision: ApiProductRevision): string | undefined {
+  if (!revision.changed_fields.includes('weight_g')) return;
+  const weight = revision.snapshot?.weight_g;
+  if (weight === null) return 'Weight cleared';
+  if (typeof weight === 'number' && Number.isFinite(weight) && weight > 0) {
+    return `Weight saved: ${weight} g`;
+  }
+}
+
 function RevisionRow({ revision }: { revision: ApiProductRevision }) {
   const fields = revision.changed_fields
     .map((field) => FIELD_LABELS[field] ?? field.replaceAll('_', ' '))
     .join(', ');
+  const weight = weightChange(revision);
   return (
     <View className="gap-0.5 py-1">
       <AppText variant="caption" className="text-muted-foreground">
         {new Date(revision.created_at).toLocaleDateString()} · {editorLabel(revision)}
       </AppText>
       <AppText variant="data">{fields ? `Changed ${fields}` : 'No field changes'}</AppText>
+      {weight ? <AppText variant="data">{weight}</AppText> : null}
     </View>
   );
 }
@@ -46,15 +57,27 @@ function RevisionRow({ revision }: { revision: ApiProductRevision }) {
 export default function ProductEditHistory({ product }: { product: Product }) {
   const id = product.id;
   // The viewer decides what the server returns (values for the owner and admins only).
-  const viewerID = useAuth().user?.id;
+  const { user, isLoading: checkingViewer, retrySession } = useAuth();
+  const viewerID = user?.id;
+  const adminAccess = user?.isSuperuser && user.mfaEnabled;
   const query = useQuery({
-    queryKey: ['revisions', product.role, id, product.version, viewerID] as const,
+    queryKey: ['revisions', product.role, id, product.version, viewerID, adminAccess] as const,
     queryFn: () => getRevisions(id as number, product.role, viewerID !== undefined),
-    enabled: typeof id === 'number',
+    enabled: typeof id === 'number' && !checkingViewer,
   });
   const retry = useCallback(() => void query.refetch(), [query]);
 
-  if (query.isError) {
+  if (retrySession) {
+    return (
+      <ErrorState
+        compact
+        title="Couldn't confirm your session"
+        message="Check your connection and try again to view edit history."
+        onRetry={retrySession}
+      />
+    );
+  }
+  if (!checkingViewer && query.isError) {
     return (
       <ErrorState
         compact
@@ -64,7 +87,7 @@ export default function ProductEditHistory({ product }: { product: Product }) {
       />
     );
   }
-  if (!query.data) {
+  if (checkingViewer || !query.data) {
     return (
       <View testID="edit-history-loading" role="status" accessibilityLiveRegion="polite">
         <AppText variant="caption">Loading edits…</AppText>

@@ -5,8 +5,9 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { useDialog } from '@/components/base/dialogContext';
+import { AuthContext } from '@/context/auth';
 import { baseProductQueryOptions, componentQueryOptions } from '@/features/product-entity/queries';
 import { fetchCpvChildren } from '@/services/api/categories';
 import { ApiError } from '@/services/api/errors';
@@ -219,14 +220,24 @@ export type SaveProductVariables = {
   idempotencyKey?: string;
 };
 
+type QueuedProductSave = SaveProductVariables & { viewerId?: string };
+const VIEWER_CHANGED_CODE = 'ViewerChangedError';
+
 // Exported so _layout.tsx can register it via setMutationDefaults (see
 // SAVE_PRODUCT_MUTATION_KEY).
-export const saveProductMutationFn = ({
+export async function saveProductMutationFn({
   product,
   originalImages,
   originalVideos,
   idempotencyKey,
-}: SaveProductVariables) => saveProduct(product, originalImages, originalVideos, idempotencyKey);
+  viewerId,
+}: QueuedProductSave) {
+  if (!viewerId) {
+    // Older persisted saves did not record their account. Never guess from the current cookie.
+    throw new ApiError('This save has no confirmed account.', 403, VIEWER_CHANGED_CODE);
+  }
+  return saveProduct(product, originalImages, originalVideos, idempotencyKey, viewerId);
+}
 
 // Retry only when the request never reached the server (anything that is not
 // an ApiError), plus 409: the server's in-flight marker while a first attempt
@@ -256,11 +267,11 @@ export function ResumedSaveNotice() {
   return null;
 }
 
-/** Signing out cleared saves or creates still queued offline: say how many were lost. */
+/** Say how many offline writes were dropped when the viewer changed. */
 export function announceDiscardedQueuedItems(count: number) {
   resumedSaveDialog?.alert({
     title: 'Queued items discarded',
-    message: `${count} ${count === 1 ? 'item' : 'items'} waiting to send ${count === 1 ? 'was' : 'were'} discarded because you were signed out.`,
+    message: `${count} ${count === 1 ? 'item was' : 'items were'} not sent because the original account could not be confirmed.`,
     buttons: [{ text: 'OK' }],
   });
 }
@@ -268,6 +279,12 @@ export function announceDiscardedQueuedItems(count: number) {
 /** Default onError for restored saves: say which item failed and how. */
 export function onResumedSaveError(queryClient: QueryClient) {
   return (error: unknown, { product }: SaveProductVariables) => {
+    const reason = error instanceof MediaSyncError ? error.cause : error;
+    if (reason instanceof ApiError && reason.code === VIEWER_CHANGED_CODE) {
+      // The product name may belong to another account.
+      announceDiscardedQueuedItems(1);
+      return;
+    }
     // A queued create whose form was cleared long ago: an alert, not a toast,
     // so the lost observation cannot pass unseen.
     if (typeof product.id !== 'number') {
@@ -299,9 +316,13 @@ export function onResumedSaveError(queryClient: QueryClient) {
 export const QUEUED_OFFLINE_LABEL = 'Queued. Sends when online';
 
 export function useSaveProductMutation() {
+  const auth = useContext(AuthContext);
+  // The draft still belongs to the displayed account during a session recheck.
+  // Replay confirms the session, and the API checks this ID on each write.
+  const viewerId = auth?.user?.id;
   const queryClient = useQueryClient();
 
-  return useMutation({
+  const mutation = useMutation({
     // Pauses while offline and fires on reconnect; callers read `isPaused`.
     mutationKey: SAVE_PRODUCT_MUTATION_KEY,
     // Each save PATCHes the whole record, so the slower of two parallel saves would
@@ -332,6 +353,16 @@ export function useSaveProductMutation() {
       }
     },
   });
+
+  return {
+    ...mutation,
+    mutate: (variables: SaveProductVariables, options?: Parameters<typeof mutation.mutate>[1]) =>
+      mutation.mutate({ ...variables, viewerId }, options),
+    mutateAsync: (
+      variables: SaveProductVariables,
+      options?: Parameters<typeof mutation.mutateAsync>[1],
+    ) => mutation.mutateAsync({ ...variables, viewerId }, options),
+  };
 }
 
 export function useDeleteProductMutation() {

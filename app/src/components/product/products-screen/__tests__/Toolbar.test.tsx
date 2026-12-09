@@ -11,8 +11,10 @@ async function renderToolbar(props: Partial<Parameters<typeof ProductsSearchTool
       isFetching={false}
       filtersExpanded={false}
       activeFilterCount={0}
+      filterSummary=""
       onSearchChange={jest.fn()}
       onClearSearch={jest.fn()}
+      onClearFilters={jest.fn()}
       onToggleFilters={onToggleFilters}
       {...props}
     />,

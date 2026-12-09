@@ -6,7 +6,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.config.core import settings
 from app.core.config.models import Environment
-from app.core.http_headers import IDEMPOTENCY_KEY_HEADER, REQUEST_ID_HEADER
+from app.core.http_headers import EXPECTED_VIEWER_HEADER, IDEMPOTENCY_KEY_HEADER, REQUEST_ID_HEADER
 from app.core.middleware.content_negotiation import register_content_negotiation_middleware
 from app.core.middleware.cross_site import register_cross_site_request_middleware
 from app.core.middleware.method_policy import CORS_HTTP_METHODS, register_method_policy_middleware
@@ -49,6 +49,7 @@ def register_middleware(app: FastAPI) -> None:
             "If-Match",
             REQUEST_ID_HEADER,
             IDEMPOTENCY_KEY_HEADER,
+            EXPECTED_VIEWER_HEADER,
             "X-E2E-Key",
         ],
         # Content-Disposition carries the export filename to cross-origin downloads.

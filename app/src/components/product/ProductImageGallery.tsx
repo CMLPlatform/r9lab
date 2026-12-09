@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { type LayoutChangeEvent, View } from 'react-native';
+import { AppText } from '@/components/base/AppText';
 import { LazyBoundary } from '@/components/base/LazyBoundary';
 import { lazyWithRetry } from '@/components/base/lazyWithRetry';
 import { loadLightbox } from '@/components/product/gallery/lightboxChunk';
@@ -26,6 +27,16 @@ interface Props {
   /** False while moderating someone else's record: images can be deleted but not added. */
   canEdit?: boolean;
   onImagesChange?: (images: { url: string; description: string; id?: string }[]) => void;
+}
+
+function ImageCaption({ image }: { image?: NonNullable<Product['images']>[number] }) {
+  const caption = image?.description.trim();
+  if (!caption) return null;
+  return (
+    <AppText variant="caption" className="mt-2 px-4 text-muted-foreground" selectable>
+      {caption}
+    </AppText>
+  );
 }
 
 export default function ProductImageGallery({
@@ -136,6 +147,7 @@ export default function ProductImageGallery({
         onScrollToIndex={actions.scrollToIndex}
         fallbackLabel={product.name}
       />
+      {!editMode && <ImageCaption image={media.items[viewer.selectedIndex]?.image} />}
 
       {showLightbox ? (
         <LazyBoundary open={viewer.lightboxOpen} onError={actions.closeLightbox}>

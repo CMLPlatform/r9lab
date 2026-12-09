@@ -69,6 +69,10 @@ export type CircularityProperties = {
   remanufacturability?: string | null;
 };
 
+export function componentDisplayName(component: Pick<Product, 'name'>): string {
+  return component.name.trim() || 'Unnamed component';
+}
+
 export function entityLabel(product: Pick<Product, 'role'>): 'product' | 'component' {
   return product.role;
 }

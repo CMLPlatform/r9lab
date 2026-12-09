@@ -70,7 +70,7 @@ export async function fetchProductType(id: number): Promise<ProductTypeOption> {
 
 /** Name -> display label, for every option that resolves to one. */
 export function productTypeLabelMap(options: ProductTypeOption[]): Record<string, string> {
-  const labels: Record<string, string> = {};
+  const labels: Record<string, string> = Object.create(null);
   for (const option of options) {
     const label = productTypeLabel(option);
     if (option.name && label) {

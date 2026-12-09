@@ -1,14 +1,36 @@
-import { defaultShouldDehydrateQuery, type InfiniteData, type Query } from '@tanstack/react-query';
+import {
+  defaultShouldDehydrateQuery,
+  type InfiniteData,
+  type Query,
+  type QueryKey,
+} from '@tanstack/react-query';
 import type { PersistedClient } from '@tanstack/react-query-persist-client';
+import { getSessionItem, isWeb, removeSessionItem, setSessionItem } from './storage';
+
+const WEB_CATALOG_VIEWER = 'r9lab-cache-viewer';
+
+export function getWebCatalogViewer(): string | null {
+  return getSessionItem(WEB_CATALOG_VIEWER);
+}
+
+export function setWebCatalogViewer(viewerId?: string): void {
+  if (viewerId) setSessionItem(WEB_CATALOG_VIEWER, viewerId);
+  else removeSessionItem(WEB_CATALOG_VIEWER);
+}
+
+// Ownership and visible owner names in these reads depend on the viewer.
+const VIEWER_CATALOG_PREFIXES = ['products', 'baseProduct', 'component'];
+
+export function isViewerCatalogQuery({ queryKey }: { queryKey: QueryKey }): boolean {
+  return typeof queryKey[0] === 'string' && VIEWER_CATALOG_PREFIXES.includes(queryKey[0]);
+}
 
 // NOTE: default-closed persisted-cache allowlist: only these first queryKey
 // segments survive a reload. The prefixes repeat the feature factories
 // (services/ must not import features/); persistedQueryCache.test.ts asserts
 // they agree.
 const PERSISTED_QUERY_KEY_PREFIXES = new Set<unknown>([
-  'products', // product lists (infinite; first page only, see serializePersistedClient)
-  'baseProduct', // product detail
-  'component', // component (sub-product) detail
+  ...VIEWER_CATALOG_PREFIXES, // product lists, product detail, and component detail
   'brands', // reference data
   'productTypes', // reference data
 ]);
@@ -44,5 +66,24 @@ export function serializePersistedClient(client: PersistedClient): string {
       },
     };
   });
-  return JSON.stringify({ ...client, clientState: { ...client.clientState, queries } });
+  return JSON.stringify({
+    ...client,
+    clientState: { ...client.clientState, queries },
+    ...(isWeb() ? { viewerId: getWebCatalogViewer() } : {}),
+  });
+}
+
+export function deserializePersistedClient(snapshot: string): PersistedClient {
+  const { viewerId, ...client } = JSON.parse(snapshot) as PersistedClient & {
+    viewerId?: string | null;
+  };
+  if (!isWeb() || viewerId === getWebCatalogViewer()) return client;
+  // The cache store is shared between browser tabs. Older snapshots also lack a viewer.
+  return {
+    ...client,
+    clientState: {
+      ...client.clientState,
+      queries: client.clientState.queries.filter((query) => !isViewerCatalogQuery(query)),
+    },
+  };
 }

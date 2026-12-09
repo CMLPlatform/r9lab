@@ -138,6 +138,7 @@ describe('useProductsScreen', () => {
       'CPV: 302130': 'Laptop computer',
       Drill: 'Drill',
     });
+    expect(result.current.filters.summary).toBe('Tablet computer');
   });
 
   it('syncs debounced search text back to the URL', async () => {
@@ -318,6 +319,17 @@ describe('useProductsScreen', () => {
       expect((calls[0][3] as { createdAfter?: Date }).createdAfter).toBeUndefined();
     });
 
+    it.each(['invalid', '-2', '0', '1.5', 'Infinity', '10000000'])(
+      'ignores an unusable date range from a shared link (%s)',
+      async (days) => {
+        mockSearchParams = { days };
+        const { result } = await renderUseProductsScreen();
+        expect(result.current.filters.activeCount).toBe(0);
+        expect(result.current.filters.summary).toBe('');
+        expect(result.current.screen.activeDatePreset).toBeNull();
+      },
+    );
+
     it('passes the same createdAfter ISO string on re-renders without a preset change', async () => {
       mockSearchParams = { days: '7' };
       const { rerender } = await renderUseProductsScreen();
@@ -364,13 +376,17 @@ describe('useProductsScreen filters disclosure', () => {
     expect(result.current.filters.expanded).toBe(true);
   });
 
-  it('starts expanded when the URL carries a filter or an explicit sort, and counts them', async () => {
-    mockSearchParams = { days: '7', brands: 'Bosch', sort: '+created_at' };
-
+  it.each([
+    [{ sort: '+created_at' }, 0],
+    [{ sort: '-recommended_rank' }, 0],
+    [{ days: '7', brands: 'Bosch', sort: '+created_at' }, 2],
+    [{ days: '7' }, 1],
+  ] as const)('opens the controls for %j and counts only facets', async (params, count) => {
+    mockSearchParams = params;
     const { result } = await renderUseProductsScreen();
 
     expect(result.current.filters.expanded).toBe(true);
-    expect(result.current.filters.activeCount).toBe(3);
+    expect(result.current.filters.activeCount).toBe(count);
   });
 
   it('hides the welcome card from verified users', async () => {

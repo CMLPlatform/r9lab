@@ -9,6 +9,7 @@ import { AppButton } from './AppButton';
 import { AppText } from './AppText';
 import { CenteredSpinner } from './CenteredSpinner';
 import { Chip } from './Chip';
+import { ErrorState } from './ErrorState';
 import { OverlaySurface } from './OverlaySurface';
 import { TextInput } from './TextInput';
 
@@ -53,6 +54,7 @@ type ShellProps = {
   /** Optional value -> display text. Only changes what the chip reads (CPV codes). */
   labels?: Record<string, string>;
   isLoading?: boolean;
+  lookupError?: { title: string; onRetry: () => void };
   selectedValues: string[];
   onToggle: (value: string) => void;
   /** Controlled search query; parent owns it so it can debounce/fetch. */
@@ -72,6 +74,7 @@ function FilterModalShell({
   items,
   labels,
   isLoading,
+  lookupError,
   selectedValues,
   onToggle,
   searchQuery,
@@ -131,9 +134,16 @@ function FilterModalShell({
                 className="mb-4 border px-2 py-2"
                 style={{ borderColor: theme.colors.outline }}
               />
+              {lookupError ? (
+                <ErrorState
+                  compact
+                  {...lookupError}
+                  message="Check your connection and try again."
+                />
+              ) : null}
               {isLoading ? (
                 <CenteredSpinner />
-              ) : visibleItems.length === 0 && !addNewChip ? (
+              ) : visibleItems.length === 0 && !addNewChip && !lookupError ? (
                 <AppText className="pb-2 text-muted-foreground">No results</AppText>
               ) : (
                 <ScrollView style={styles.scroll}>
@@ -178,6 +188,7 @@ type Props = {
   items: string[];
   labels?: Record<string, string>;
   isLoading?: boolean;
+  lookupError?: ShellProps['lookupError'];
   selectedValues: string[];
   onSelectionChange: (values: string[]) => void;
   searchQuery: string;
@@ -193,6 +204,7 @@ export default function FilterSelectionModal({
   items,
   labels,
   isLoading,
+  lookupError,
   selectedValues,
   onSelectionChange,
   searchQuery,
@@ -219,6 +231,7 @@ export default function FilterSelectionModal({
       items={items}
       labels={labels}
       isLoading={isLoading}
+      lookupError={lookupError}
       selectedValues={selectedValues}
       onToggle={toggle}
       searchQuery={searchQuery}

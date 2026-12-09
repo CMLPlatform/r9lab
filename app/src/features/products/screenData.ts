@@ -28,7 +28,14 @@ function defaultSort(filterMode: ProductFilter, search: string): string[] {
 
 export function normalizeProductsParams(params: ProductsSearchParams) {
   const searchQueryURL = params.q ?? '';
-  const activeDatePreset = params.days ? Number(params.days) : null;
+  const days = Number(params.days);
+  // The API accepts Gregorian dates with a four-digit year.
+  const activeDatePreset =
+    Number.isSafeInteger(days) &&
+    days > 0 &&
+    new Date(Date.now() - days * 86_400_000).getUTCFullYear() >= 1
+      ? days
+      : null;
   const filterMode = (params.filterMode as ProductFilter) || 'all';
 
   return {

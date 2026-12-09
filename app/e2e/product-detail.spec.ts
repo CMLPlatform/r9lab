@@ -26,6 +26,7 @@ const PRODUCTS_LIST_URL_PATTERN = /\/products$|\/products\?/;
 // not a link; see HeaderBackButton.
 const BACK_CONTROL_NAME_PATTERN = /back/i;
 const PRODUCT_ID_LABEL = 'Product ID:';
+const SHOW_EDIT_HISTORY = /Show edit history/;
 // The status line under the title in edit mode (SpecHeader); "Saving…" and
 // the offline label are its other states.
 const SAVED_STATUS_PATTERN = /^Saved · ID \d+$/;
@@ -94,6 +95,46 @@ test.describe('Product detail: navigation', () => {
       page.getByRole('heading', { name: SEEDED_PRODUCT_NAME_PATTERN }).last(),
     ).toBeVisible({ timeout: 5_000 });
   });
+});
+
+test('saved weight is hidden from guests and after sign-out in another tab', async ({
+  browser,
+  page,
+}) => {
+  await loginAndReachProducts(page);
+  await saveNewProduct(page, `Weight history ${Date.now()}`);
+  await expect(page).toHaveURL(/\/products\/\d+$/);
+  await page.getByRole('button', { name: SHOW_EDIT_HISTORY }).click();
+  await expect(page.getByText('Weight saved: 42 g')).toBeVisible();
+
+  const guest = await browser.newPage();
+  try {
+    await guest.goto(page.url());
+    await guest.getByRole('button', { name: SHOW_EDIT_HISTORY }).click();
+    await expect(guest.getByText('Changed weight')).toBeVisible();
+    await expect(guest.getByText('Weight saved: 42 g')).toHaveCount(0);
+  } finally {
+    await guest.close();
+  }
+
+  const [account] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.evaluate(() => {
+      window.open('/account');
+    }),
+  ]);
+  try {
+    await account.getByRole('button', { name: 'Sign out, Switch to another account' }).click();
+    await account.getByRole('button', { name: 'Sign out', exact: true }).last().click();
+    await expect(account).toHaveURL(PRODUCTS_LIST_URL_PATTERN);
+    await expect(page.getByText('Weight saved: 42 g')).toHaveCount(0);
+    await page.getByRole('button', { name: SHOW_EDIT_HISTORY }).click();
+    await expect(page.getByText('Changed weight')).toBeVisible();
+    await expect(page.getByText('Weight saved: 42 g')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/products\/\d+$/);
+  } finally {
+    await account.close();
+  }
 });
 
 // ─── Section nav anchors ────────────────────────────────────────────────────
@@ -397,6 +438,69 @@ const NEW_COMPONENT_URL_PATTERN = /\/products\/\d+\/components\/new$/;
 const SAVED_PRODUCT_URL_PATTERN = /\/products\/\d+$/;
 
 test.describe('Product detail: components', () => {
+  test('the keyboard can find a hidden direct component and clear back to the finder', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const components = Array.from({ length: 10 }, (_, index) => ({
+      id: 8_000 + index,
+      name: `Direct test part ${index + 1}`,
+      parent_id: 1,
+      amount_in_parent: 1,
+      version: 1,
+    }));
+    await page.route('**/v1/products/1', (route) =>
+      route.fulfill({ json: { id: 1, name: 'Test assembly', version: 1, components } }),
+    );
+    await page.route('**/v1/components/8008', (route) =>
+      route.fulfill({
+        json: {
+          ...components[8],
+          components: [
+            { id: 9_001, parent_id: 8_008, name: 'Retaining clip', amount_in_parent: 1 },
+          ],
+        },
+      }),
+    );
+    await page.goto('/products/1');
+    const finder = page.getByRole('textbox', { name: 'Find direct components' });
+    const last = page.getByRole('link', { name: 'Direct test part 9' });
+    const child = page.getByRole('link', { name: 'Retaining clip' });
+
+    await expect(last).toHaveCount(0);
+    await finder.fill('part 9');
+    await expect(last).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(finder).toBeFocused();
+    await expect(last).toHaveCount(0);
+    await page.keyboard.type('part 9');
+    await page
+      .getByRole('button', { name: 'Show components of Direct test part 9' })
+      .press('Enter');
+    await expect(child).toBeVisible();
+    await finder.fill('retaining clip');
+    await expect(page.getByText('No direct components match')).toBeVisible();
+    await expect(last).toBeHidden();
+    await expect(child).toBeHidden();
+    await finder.fill('part 9');
+    await expect(child).toBeVisible();
+
+    await finder.fill('part');
+    await page
+      .getByRole('button', { name: 'Hide components of Direct test part 9' })
+      .press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Direct test part 10' })).toBeFocused();
+    await finder.fill('part 9');
+    await finder.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(last).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/components\/8008$/);
+  });
+
   test('adding a component links it to the parent product', async ({ page }) => {
     await loginAndReachProducts(page);
     const componentName = `E2E Component ${Date.now()}`;

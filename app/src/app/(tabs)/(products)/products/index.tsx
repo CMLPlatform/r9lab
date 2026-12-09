@@ -1,6 +1,8 @@
 import Head from 'expo-router/head';
 import { useCallback, useRef } from 'react';
 import { type LayoutChangeEvent, type TextInput, useWindowDimensions, View } from 'react-native';
+import { AppButton } from '@/components/base/AppButton';
+import { AppText } from '@/components/base/AppText';
 import { PageContainer } from '@/components/base/PageContainer';
 import { ScreenTitle } from '@/components/base/ScreenTitle';
 import { ExportMenu } from '@/components/product/ExportMenu';
@@ -13,6 +15,7 @@ import {
   ProductsHeaderFade,
   ProductsListContent,
 } from '@/components/product/products-screen/ListContent';
+import { focusFilterTrigger } from '@/components/product/products-screen/shared';
 import { ProductsSearchToolbar } from '@/components/product/products-screen/Toolbar';
 import { ProductsWelcomeCard } from '@/components/product/products-screen/WelcomeCard';
 import { useEffectiveColorScheme } from '@/context/themeMode';
@@ -53,11 +56,11 @@ export default function Products() {
     [list],
   );
   const handleRetry = useCallback(() => list.refetch(), [list]);
-  const clearFacets = filters.clearAll;
+  const clearFilters = filters.clearFilters;
   const handleClearFilters = useCallback(() => {
-    clearFacets();
-    filtersRef.current?.focus();
-  }, [clearFacets]);
+    focusFilterTrigger(filtersRef.current);
+    clearFilters();
+  }, [clearFilters]);
   const creationState = !screen.currentUser
     ? 'guest'
     : screen.currentUser.isVerified
@@ -92,8 +95,10 @@ export default function Products() {
             isFetching={list.isFetching}
             filtersExpanded={filters.expanded}
             activeFilterCount={filters.activeCount}
+            filterSummary={filters.summary}
             onSearchChange={search.setQuery}
             onClearSearch={search.clearQuery}
+            onClearFilters={handleClearFilters}
             onToggleFilters={filters.toggleExpanded}
           />
 
@@ -117,9 +122,11 @@ export default function Products() {
               typeModalVisible={filters.typeModalVisible}
               brandResults={filters.brandResults}
               brandsLoading={filters.brandsLoading}
+              retryBrands={filters.retryBrands}
               typeResults={filters.typeResults}
               typeLabels={filters.typeLabels}
               typesLoading={filters.typesLoading}
+              retryTypes={filters.retryTypes}
               brandSearch={filters.brandSearch}
               typeSearch={filters.typeSearch}
               onToggleMine={filters.toggleMine}
@@ -139,9 +146,23 @@ export default function Products() {
             />
           ) : null}
 
-          {filters.expanded && list.total > 0 ? (
-            <View className="flex-row">
-              <ExportMenu label="Export results" query={list.exportQuery} />
+          {filters.expanded && (list.total > 0 || filters.summary) ? (
+            <View className="gap-1">
+              <View className="flex-row flex-wrap items-center gap-2">
+                {list.total > 0 ? (
+                  <ExportMenu label="Export results" query={list.exportQuery} />
+                ) : null}
+                {filters.summary ? (
+                  <AppButton variant="ghost" onPress={handleClearFilters}>
+                    Clear filters
+                  </AppButton>
+                ) : null}
+              </View>
+              {list.total > 0 ? (
+                <AppText variant="caption" className="text-muted-foreground">
+                  Includes matching products and their components, not just this page.
+                </AppText>
+              ) : null}
             </View>
           ) : null}
 
@@ -166,9 +187,8 @@ export default function Products() {
               screen.hasComponents ||
               screen.complete
             }
-            isAuthenticated={screen.isAuthenticated}
+            creationState={creationState}
             hasError={Boolean(list.error)}
-            onClearFilters={handleClearFilters}
             onScroll={list.onScroll}
             onRefresh={handleRetry}
             onFetchNextPage={list.fetchNextPage}

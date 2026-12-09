@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { waitFor } from '@testing-library/react-native';
 import { fetchWithAuth, refreshAuthToken } from '@/services/api/auth/authRefresh';
 import { authRuntime } from '@/services/api/auth/authRuntime';
+import { getUser } from '@/services/api/auth/authUser';
 
 jest.mock('@/services/api/auth/authSession', () => ({
   hasWebSessionFlag: jest.fn(() => true),
@@ -51,6 +52,25 @@ describe('authRefresh', () => {
     session().hasWebSessionFlag.mockReturnValue(true);
   });
 
+  it.each(['unavailable', 'timeout'])(
+    'keeps the web session when /users/me expires and refresh is %s',
+    async (failure) => {
+      storage().isWeb.mockReturnValue(true);
+      const { fetchWithTimeout } = request();
+      fetchWithTimeout.mockResolvedValueOnce({ status: 401, ok: false } as never);
+      if (failure === 'unavailable') {
+        fetchWithTimeout.mockResolvedValueOnce({ status: 503, ok: false } as never);
+      } else {
+        fetchWithTimeout.mockRejectedValueOnce(new Error('Refresh timed out') as never);
+      }
+
+      await expect(getUser(true)).resolves.toBeUndefined();
+      expect(fetchWithTimeout).toHaveBeenCalledTimes(2);
+      expect(session().setWebSessionFlag).not.toHaveBeenCalledWith(false);
+      expect(authRuntime.explicitlyLoggedOut).toBe(false);
+    },
+  );
+
   it('single-flights concurrent refreshes into one request', async () => {
     const { fetchWithTimeout } = request();
     session().loadStoredRefreshToken.mockResolvedValue('rt');
@@ -93,6 +113,25 @@ describe('authRefresh', () => {
     expect(authRuntime.token).toBeUndefined();
     expect(session().persistStoredAccessToken).not.toHaveBeenCalled();
   });
+
+  it.each(['request', 'refresh'])(
+    'ignores a %s rejection from an earlier browser session',
+    async (stage) => {
+      storage().isWeb.mockReturnValue(true);
+      const { fetchWithTimeout } = request();
+      if (stage === 'refresh')
+        fetchWithTimeout.mockResolvedValueOnce({ status: 401, ok: false } as never);
+      fetchWithTimeout.mockImplementationOnce(async () => {
+        authRuntime.authGeneration++;
+        return { status: 401, ok: false };
+      });
+
+      await expect(fetchWithAuth('http://example.test')).resolves.toMatchObject({ status: 401 });
+      expect(fetchWithTimeout).toHaveBeenCalledTimes(stage === 'refresh' ? 2 : 1);
+      expect(session().setWebSessionFlag).not.toHaveBeenCalled();
+      expect(authRuntime.explicitlyLoggedOut).toBe(false);
+    },
+  );
 
   it('on web marks the session live without persisting any token', async () => {
     const { fetchWithTimeout } = request();

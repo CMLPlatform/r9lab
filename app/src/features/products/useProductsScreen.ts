@@ -58,19 +58,17 @@ export function useProductsScreen() {
       setSearchQuery(searchQueryURL);
     }
   }
-  // An explicit `sort` counts as active even when it equals the default: the
-  // user (or a link) chose it, so the row that holds the sort chip stays open.
+  const isAuthenticated = !!currentUser;
   const activeFilterCount =
-    (filterMode === 'mine' ? 1 : 0) +
+    (isAuthenticated && filterMode === 'mine' ? 1 : 0) +
     (activeDatePreset !== null ? 1 : 0) +
     (activeBrands.length > 0 ? 1 : 0) +
     (activeProductTypes.length > 0 ? 1 : 0) +
     (hasComponents ? 1 : 0) +
-    (complete ? 1 : 0) +
-    (params.sort ? 1 : 0);
-  const filterUi = useProductsFilterUiState(activeFilterCount > 0);
+    (complete ? 1 : 0);
+  // A sort-only link still opens the row so the chosen order is visible.
+  const filterUi = useProductsFilterUiState(activeFilterCount > 0 || Boolean(params.sort));
   const header = useProductsHeaderState();
-  const isAuthenticated = !!currentUser;
   const newProduct = useCallback(
     () => createProductAction({ dialog, router, currentUser }),
     [dialog, router, currentUser],
@@ -89,23 +87,36 @@ export function useProductsScreen() {
     updateParams,
   });
 
-  const { data: brandResults, isLoading: brandsLoading } = useQuery(
-    brandsSearchQueryOptions(filterUi.brandSearch),
-  );
-  const { data: typeOptions, isLoading: typesLoading } = useQuery(
-    productTypesSearchQueryOptions(filterUi.typeSearch),
-  );
+  const {
+    data: brandResults,
+    isLoading: brandsLoading,
+    isError: brandsFailed,
+    refetch: refetchBrands,
+  } = useQuery(brandsSearchQueryOptions(filterUi.brandSearch));
+  const {
+    data: typeOptions,
+    isLoading: typesLoading,
+    isError: typesFailed,
+    refetch: refetchTypes,
+  } = useQuery(productTypesSearchQueryOptions(filterUi.typeSearch));
   // Selections are stored by `name`; only the label shown differs. Selected
   // names are resolved separately because they arrive from the URL.
   const { data: selectedTypeOptions } = useQuery(productTypeLabelsQueryOptions(activeProductTypes));
   const typeResults = useMemo(() => (typeOptions ?? []).map((type) => type.name), [typeOptions]);
   const typeLabels = useMemo(
-    () => ({
-      ...productTypeLabelMap(selectedTypeOptions ?? []),
-      ...productTypeLabelMap(typeOptions ?? []),
-    }),
+    () => productTypeLabelMap([...(selectedTypeOptions ?? []), ...(typeOptions ?? [])]),
     [typeOptions, selectedTypeOptions],
   );
+  const filterSummary = [
+    ...activeProductTypes.map((name) => typeLabels[name] ?? name),
+    ...activeBrands,
+    createdAfter && `Last ${activeDatePreset}d`,
+    isAuthenticated && filterMode === 'mine' && 'Mine',
+    hasComponents && 'Has components',
+    complete && 'Complete records',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const {
     products,
     total,
@@ -153,7 +164,16 @@ export function useProductsScreen() {
     currentUser,
     refetchUser,
   });
-  const actions = useProductsActions({ filterMode, hasComponents, complete, router, updateParams });
+  const actions = useProductsActions({
+    filterMode,
+    hasComponents,
+    complete,
+    // Mine and All have different defaults. Clearing Mine keeps its current order.
+    sortOnFilterClear:
+      isAuthenticated && filterMode === 'mine' && !params.sort ? sortBy.join(',') : undefined,
+    router,
+    updateParams,
+  });
 
   return {
     screen: {
@@ -186,12 +206,16 @@ export function useProductsScreen() {
     filters: {
       expanded: filterUi.expanded,
       activeCount: activeFilterCount,
+      summary: filterSummary,
+      clearFilters: actions.clearFilters,
       toggleExpanded: filterUi.toggleExpanded,
       brandResults,
       brandsLoading,
+      retryBrands: brandsFailed ? () => void refetchBrands() : undefined,
       typeResults,
       typeLabels,
       typesLoading,
+      retryTypes: typesFailed ? () => void refetchTypes() : undefined,
       dateMenuVisible: filterUi.dateMenuVisible,
       brandModalVisible: filterUi.brandModalVisible,
       typeModalVisible: filterUi.typeModalVisible,
@@ -204,7 +228,6 @@ export function useProductsScreen() {
       setTypeSearch: filterUi.setTypeSearch,
       toggleMine: actions.toggleMine,
       clearMine: actions.clearMine,
-      clearAll: actions.clearFilters,
       toggleHasComponents: actions.toggleHasComponents,
       toggleComplete: actions.toggleComplete,
       applyDatePreset: actions.applyDatePreset,

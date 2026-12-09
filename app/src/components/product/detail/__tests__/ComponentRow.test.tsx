@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { useRouter } from 'expo-router';
 import { ComponentRow } from '@/components/product/detail/ComponentRow';
 import { getComponent } from '@/services/api/products';
 import { baseProduct, renderWithProviders } from '@/test-utils/index';
@@ -13,7 +12,6 @@ jest.mock('@/services/api/products', () => {
 });
 
 const mockGetComponent = jest.mocked(getComponent);
-const mockPush = jest.fn();
 
 function makeComponent(overrides: Partial<Product> = {}): Product {
   return {
@@ -33,12 +31,6 @@ const loadedChild = makeComponent({ id: 11, name: 'Rotor', productTypeName: unde
 describe('ComponentRow', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (useRouter as jest.Mock).mockReturnValue({
-      push: mockPush,
-      replace: jest.fn(),
-      back: jest.fn(),
-      setParams: jest.fn(),
-    });
   });
 
   it('renders name and type', async () => {
@@ -47,19 +39,18 @@ describe('ComponentRow', () => {
     expect(screen.getByText('Motor')).toBeOnTheScreen();
   });
 
-  it('navigates to the component detail route on press', async () => {
-    await renderWithProviders(<ComponentRow component={makeComponent()} enabled={true} />);
-    await fireEvent.press(screen.getByText('Motor Assembly'));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/components/[id]',
-      params: { id: '10' },
-    });
+  it('exposes a saved component as a link', async () => {
+    await renderWithProviders(<ComponentRow component={makeComponent()} enabled />);
+    expect(screen.getByRole('link')).toBeOnTheScreen();
   });
 
-  it('does not navigate when disabled via enabled={false}', async () => {
-    await renderWithProviders(<ComponentRow component={makeComponent()} enabled={false} />);
-    await fireEvent.press(screen.getByText('Motor Assembly'));
-    expect(mockPush).not.toHaveBeenCalled();
+  it.each([
+    { enabled: false, id: 10 },
+    { enabled: true, id: undefined },
+  ])('shows plain details with enabled=$enabled and id=$id', async ({ enabled, id }) => {
+    await renderWithProviders(<ComponentRow component={makeComponent({ id })} enabled={enabled} />);
+    expect(screen.getByText('Motor Assembly')).toBeOnTheScreen();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('shows neither badge nor chevron when children are loaded and empty', async () => {
