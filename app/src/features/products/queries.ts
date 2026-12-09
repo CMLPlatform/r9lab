@@ -317,7 +317,9 @@ export const QUEUED_OFFLINE_LABEL = 'Queued. Sends when online';
 
 export function useSaveProductMutation() {
   const auth = useContext(AuthContext);
-  const viewerId = auth?.isLoading ? undefined : auth?.user?.id;
+  // The draft still belongs to the displayed account during a session recheck.
+  // Replay confirms the session, and the API checks this ID on each write.
+  const viewerId = auth?.user?.id;
   const queryClient = useQueryClient();
 
   const mutation = useMutation({

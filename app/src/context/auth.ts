@@ -5,6 +5,7 @@ export interface AuthContextType {
   user: User | undefined;
   isLoading: boolean;
   retrySession?: () => void;
+  checkingSession?: boolean;
   refetch: (forceRefresh?: boolean) => Promise<User | undefined>;
 }
 

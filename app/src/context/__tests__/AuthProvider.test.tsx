@@ -17,6 +17,7 @@ import {
 } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
 import type React from 'react';
+import { useEffect } from 'react';
 import { Text } from 'react-native';
 import ProductEditHistory from '@/components/product/detail/ProductEditHistory';
 import { API_URL } from '@/config';
@@ -25,7 +26,7 @@ import { useAuth } from '@/context/auth';
 import { announceDiscardedQueuedItems } from '@/features/products/queries';
 import { getToken } from '@/services/api/auth/authRefresh';
 import { hasWebSessionFlag } from '@/services/api/auth/authSession';
-import { getUser } from '@/services/api/auth/authUser';
+import { checkViewer } from '@/services/api/auth/authUser';
 import { baseProduct } from '@/test-utils/fixtures';
 import { mockPlatform, restorePlatform } from '@/test-utils/platform';
 import { server } from '@/test-utils/server';
@@ -39,7 +40,7 @@ jest.mock('@/services/api/auth/authSession', () => ({
   resetWebViewer: jest.fn(),
 }));
 jest.mock('@/services/api/auth/authUser', () => ({
-  getUser: jest.fn(),
+  checkViewer: jest.fn(),
 }));
 
 jest.mock('@/features/products/queries', () => ({
@@ -47,7 +48,8 @@ jest.mock('@/features/products/queries', () => ({
 }));
 
 const mockedGetToken = jest.mocked(getToken);
-const mockedGetUser = jest.mocked(getUser);
+const mockedGetUser = jest.mocked(checkViewer);
+const confirmed = (viewer: User) => ({ status: 'confirmed' as const, viewer });
 const mockedHasWebSessionFlag = jest.mocked(hasWebSessionFlag);
 
 const signedInUser: User = {
@@ -72,7 +74,7 @@ describe('AuthProvider — sign-out cache clearing', () => {
     // Native branch: a token means auto-login is attempted on mount.
     mockedHasWebSessionFlag.mockReturnValue(false);
     mockedGetToken.mockResolvedValue('token');
-    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    mockedGetUser.mockResolvedValueOnce(confirmed(signedInUser));
 
     const queryClient = new QueryClient();
     const clearSpy = jest.spyOn(queryClient, 'clear');
@@ -92,7 +94,7 @@ describe('AuthProvider — sign-out cache clearing', () => {
 
     // Sign-out: whatever the caller (logout, revokeAllSessions), it always
     // ends in refetch(false) resolving to no user; see profile/actions.ts.
-    mockedGetUser.mockResolvedValueOnce(undefined);
+    mockedGetUser.mockResolvedValueOnce({ status: 'signed-out' });
     await act(async () => {
       await result.current.refetch(false);
     });
@@ -108,7 +110,7 @@ describe('AuthProvider — sign-out cache clearing', () => {
   it('reports paused queued items the sign-out clear discards', async () => {
     mockedHasWebSessionFlag.mockReturnValue(false);
     mockedGetToken.mockResolvedValue('token');
-    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    mockedGetUser.mockResolvedValueOnce(confirmed(signedInUser));
     const queryClient = new QueryClient();
     function wrapper({ children }: { children: React.ReactNode }) {
       return (
@@ -128,7 +130,7 @@ describe('AuthProvider — sign-out cache clearing', () => {
           .build(queryClient, { mutationFn: () => new Promise<void>(() => {}) })
           .execute(undefined);
       }
-      mockedGetUser.mockResolvedValueOnce(undefined);
+      mockedGetUser.mockResolvedValueOnce({ status: 'signed-out' });
       await act(async () => {
         await result.current.refetch(false);
       });
@@ -160,7 +162,7 @@ describe('AuthProvider — sign-out cache clearing', () => {
     const { result } = await renderHook(() => useAuth(), { wrapper });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    mockedGetUser.mockResolvedValueOnce(confirmed(signedInUser));
     await act(async () => {
       await result.current.refetch(false);
     });
@@ -172,7 +174,7 @@ describe('AuthProvider — sign-out cache clearing', () => {
 
   it('clears the previous account data before exposing a different confirmed viewer', async () => {
     mockedGetToken.mockResolvedValue('token');
-    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    mockedGetUser.mockResolvedValueOnce(confirmed(signedInUser));
     const client = new QueryClient();
     const removeManySpy = jest.spyOn(AsyncStorage, 'removeMany');
     function wrapper({ children }: { children: React.ReactNode }) {
@@ -193,7 +195,7 @@ describe('AuthProvider — sign-out cache clearing', () => {
       void save.execute(undefined);
       expect(save.state.isPaused).toBe(true);
 
-      mockedGetUser.mockResolvedValueOnce({ ...signedInUser, id: 'u2' });
+      mockedGetUser.mockResolvedValueOnce(confirmed({ ...signedInUser, id: 'u2' }));
       await act(async () => {
         await result.current.refetch();
       });
@@ -231,13 +233,28 @@ it.each([true, false])(
       mockedGetUser.mockClear();
       mockedHasWebSessionFlag.mockReturnValue(true);
       mockedGetUser.mockResolvedValueOnce(
-        sameViewer ? signedInUser : { ...signedInUser, id: 'u2' },
+        confirmed(sameViewer ? signedInUser : { ...signedInUser, id: 'u2' }),
       );
       const client = new QueryClient();
+      const notice = jest.mocked(announceDiscardedQueuedItems);
+      notice.mockClear();
+      let noticeMounted = false;
+      notice.mockImplementationOnce(() => {
+        expect(noticeMounted).toBe(true);
+      });
+      if (!sameViewer) {
+        const cache = client.getMutationCache();
+        const queued = cache.build(client, {});
+        cache.build(client, {}, { ...queued.state, isPaused: true, status: 'pending' });
+        cache.remove(queued);
+      }
       const queryKey = ['baseProduct', 9];
       client.setQueryData(queryKey, baseProduct);
       function Viewer() {
         const { user } = useAuth();
+        useEffect(() => {
+          noticeMounted = true;
+        }, []);
         return <Text>{user?.id}</Text>;
       }
       const app = (restoring: boolean) => (
@@ -254,7 +271,12 @@ it.each([true, false])(
       await screen.rerender(app(false));
       expect(await screen.findByText(sameViewer ? signedInUser.id : 'u2')).toBeOnTheScreen();
       expect(client.getQueryData(queryKey)).toEqual(sameViewer ? baseProduct : undefined);
+      if (!sameViewer) {
+        expect(client.getMutationCache().getAll()).toHaveLength(0);
+        expect(notice).toHaveBeenCalledWith(1);
+      }
     } finally {
+      jest.mocked(announceDiscardedQueuedItems).mockReset();
       mockedHasWebSessionFlag.mockReturnValue(false);
       if (descriptor) Object.defineProperty(globalThis, 'sessionStorage', descriptor);
       else Reflect.deleteProperty(globalThis, 'sessionStorage');
@@ -275,7 +297,7 @@ it('hides the old viewer during a cross-tab sign-in and ignores a late response 
   };
   try {
     mockedHasWebSessionFlag.mockReturnValue(true);
-    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    mockedGetUser.mockResolvedValueOnce(confirmed(signedInUser));
     const client = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });
@@ -320,19 +342,19 @@ it('hides the old viewer during a cross-tab sign-in and ignores a late response 
     onlineManager.setOnline(false);
     const save = client.getMutationCache().build(client, { mutationFn: async () => 'saved' });
     void save.execute(undefined);
-    mockedGetUser.mockResolvedValueOnce(undefined);
+    mockedGetUser.mockResolvedValueOnce({ status: 'unavailable' });
     await act(() => signal('signed-in'));
     expect(await screen.findByText("Couldn't confirm your session")).toBeOnTheScreen();
     expect(screen.queryByText('Weight saved: 13 g')).toBeNull();
     expect(client.getQueryData(historyKey)).toBeUndefined();
     expect(client.getMutationCache().getAll()).toContain(save);
     expect(save.state.isPaused).toBe(true);
-    mockedGetUser.mockResolvedValueOnce(signedInUser);
+    mockedGetUser.mockResolvedValueOnce(confirmed(signedInUser));
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('tester')).toBeOnTheScreen();
     onlineManager.setOnline(true);
 
-    let resolveViewer!: (value: User) => void;
+    let resolveViewer!: (value: ReturnType<typeof confirmed>) => void;
     mockedGetUser.mockReturnValueOnce(
       new Promise((resolve) => {
         resolveViewer = resolve;
@@ -347,7 +369,7 @@ it('hides the old viewer during a cross-tab sign-in and ignores a late response 
     mockedHasWebSessionFlag.mockReturnValue(false);
     await act(() => signal('signed-out'));
     expect(await screen.findByText('Guest')).toBeOnTheScreen();
-    await act(() => resolveViewer(signedInUser));
+    await act(() => resolveViewer(confirmed(signedInUser)));
     expect(screen.getByText('Guest')).toBeOnTheScreen();
     mockedHasWebSessionFlag.mockReturnValue(false);
     const priorCalls = mockedGetUser.mock.calls.length;

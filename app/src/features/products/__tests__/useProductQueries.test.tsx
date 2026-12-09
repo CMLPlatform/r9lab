@@ -648,6 +648,27 @@ describe('useProductQueries', () => {
     expect(keysUsed).toEqual(['fixed-key-123', 'fixed-key-123']);
   });
 
+  it('keeps an offline draft tied to its account while the session is being checked', async () => {
+    await act(() => onlineManager.setOnline(false));
+    mockedSaveProduct.mockResolvedValue(999);
+    const checking = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider
+          value={{ user: viewer, isLoading: true, refetch: async () => viewer }}
+        >
+          {children}
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+    const { result } = await renderHook(() => useSaveProductMutation(), { wrapper: checking });
+    const product = { ...newProductDraft, name: 'Offline capture' };
+    result.current.mutate({ product, originalImages: [], originalVideos: [] });
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    await act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockedSaveProduct).toHaveBeenCalledWith(product, [], [], undefined, viewer.id);
+  });
+
   it('pauses offline instead of failing or firing, then sends the POST on reconnect', async () => {
     await act(() => onlineManager.setOnline(false));
     mockedSaveProduct.mockResolvedValue(999);

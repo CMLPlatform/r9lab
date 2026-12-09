@@ -3,7 +3,7 @@ import '../../global.css';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
-import { focusManager, QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient, useMutationState } from '@tanstack/react-query';
 import {
   PersistQueryClientProvider,
   removeOldestQuery,
@@ -36,6 +36,7 @@ import { TopNav } from '@/components/base/TopNav';
 import { ActiveStreamBanner } from '@/components/cameras/ActiveStreamBanner';
 import { AuthProvider } from '@/context/AuthProvider';
 import { useAuth } from '@/context/auth';
+import { SessionMutationCache } from '@/context/SessionMutationCache';
 import { useStreamSession } from '@/context/streamSession';
 import { ThemeModeProvider } from '@/context/ThemeModeProvider';
 import { useEffectiveColorScheme } from '@/context/themeMode';
@@ -95,6 +96,7 @@ registerNativeOnlineListener();
 z.config({ jitless: true });
 
 const queryClient = new QueryClient({
+  mutationCache: new SessionMutationCache(),
   defaultOptions: {
     queries: {
       staleTime: 30_000,
@@ -251,11 +253,26 @@ function AppShell() {
     <View style={{ flex: 1 }}>
       <AppBackground overlay={overlay} />
       <TopNav />
-      <OfflineBanner />
+      <SaveStatusBanner />
       <AppStack />
       <ActiveStreamBanner />
       <KeyboardShortcutsDialog groups={PRODUCT_SHORTCUT_GROUPS} />
     </View>
+  );
+}
+
+function SaveStatusBanner() {
+  const { checkingSession, retrySession } = useAuth();
+  const pausedSaves = useMutationState({
+    filters: { mutationKey: SAVE_PRODUCT_MUTATION_KEY, status: 'pending' },
+    select: (mutation) => mutation.state.isPaused,
+  });
+  return (
+    <OfflineBanner
+      checkingSession={checkingSession}
+      hasQueuedSaves={pausedSaves.some(Boolean)}
+      retrySession={retrySession}
+    />
   );
 }
 
