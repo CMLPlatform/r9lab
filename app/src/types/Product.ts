@@ -41,6 +41,8 @@ export type Product = {
   videos?: { id?: number; url: string; description: string; title: string }[];
   ownedBy: 'me' | string;
   amountInParent?: number;
+  /** The contributor checked this weight against the mass checks and says it is right. */
+  weightConfirmed?: boolean;
   /** Recorded bill of materials. Undefined where the payload omits it (list
    * rows and nested children), `[]` once loaded and empty. */
   materials?: ProductMaterial[];

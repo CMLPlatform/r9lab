@@ -1,4 +1,12 @@
-import { useId, useRef, useState } from 'react';
+import {
+  type Ref,
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type RN from 'react-native';
 import { Platform, Pressable, View } from 'react-native';
 import { AppText } from '@/components/base/AppText';
@@ -18,6 +26,10 @@ interface LocalizedFloatInputProps {
    * For a form whose submit button can be pressed while the field still has focus.
    */
   onChangeText?: (text: string) => void;
+  /** Tracks accepted edits still waiting for blur to commit them. */
+  onDraftChange?: (dirty: boolean) => void;
+  /** Save may consume a focused draft before the native field blurs. */
+  draftFlushRef?: Ref<() => { value: number | undefined } | undefined>;
   editable?: boolean;
   placeholder?: string;
   unit?: string;
@@ -26,6 +38,8 @@ interface LocalizedFloatInputProps {
   style?: object;
   /** Validation message for the current value; rendered and linked to the input. */
   error?: string;
+  /** Description supplied by a field-specific check shown beside the input. */
+  feedbackProps?: Partial<RN.TextInputProps>;
 }
 
 // The locale is fixed for the session.
@@ -64,10 +78,24 @@ function ReadOnlySpecRow({
   );
 }
 
+const inputStyle: RN.TextStyle = {
+  textAlign: Platform.OS === 'web' ? 'right' : undefined,
+  height: MIN_TAP_TARGET,
+  paddingHorizontal: 10,
+  marginVertical: 2,
+  borderRadius: radius.control,
+};
+
+// No inline outline: it would hide the global focus ring.
+const webOnlyInputStyle =
+  Platform.OS === 'web' ? ({ fieldSizing: 'content' } as unknown as RN.TextStyle) : undefined;
+
 export default function LocalizedFloatInput({
   value,
   onChange,
   onChangeText,
+  onDraftChange,
+  draftFlushRef,
   editable = true,
   placeholder = 'e.g. 12',
   unit,
@@ -75,57 +103,54 @@ export default function LocalizedFloatInput({
   min = 0,
   style,
   error,
+  feedbackProps,
 }: LocalizedFloatInputProps) {
   const textInput = useRef<RN.TextInput>(null);
+  const pendingText = useRef<{ raw: string; basedOn: number | undefined } | null>(null);
   const errorId = useId();
   const normalizedValue = value == null || Number.isNaN(value) ? undefined : value;
   const [text, setText] = useState(() => toLocalizedString(normalizedValue, DECIMAL_SEPARATOR));
 
-  // Resync on an external `value` change. Cannot clobber typing: the parent
-  // only gets updates on blur.
+  // A fresh committed value replaces the local draft.
   const [syncedValue, setSyncedValue] = useState(normalizedValue);
   if (normalizedValue !== syncedValue) {
     setSyncedValue(normalizedValue);
     setText(toLocalizedString(normalizedValue, DECIMAL_SEPARATOR));
   }
 
-  const inputStyle = {
-    textAlign: Platform.OS === 'web' ? 'right' : undefined,
-    height: MIN_TAP_TARGET,
-    paddingHorizontal: 10,
-    marginVertical: 2,
-    borderRadius: radius.control,
-    ...style,
-  } as RN.TextStyle;
-  // No inline outline here: an inline style beats the global focus ring in
-  // global.css, and the field would lose its focus indicator.
-  const webOnlyInputStyle =
-    Platform.OS === 'web' ? ({ fieldSizing: 'content' } as unknown as RN.TextStyle) : undefined;
+  useLayoutEffect(() => {
+    if (pendingText.current && pendingText.current.basedOn !== normalizedValue) {
+      pendingText.current = null;
+      onDraftChange?.(false);
+    }
+  }, [normalizedValue, onDraftChange]);
 
   const onPress = () => {
-    if (editable) {
-      textInput.current?.focus();
-    }
+    if (editable) textInput.current?.focus();
   };
 
+  const takeDraft = useCallback(() => {
+    const raw = draftFlushRef ? pendingText.current?.raw : text;
+    if (raw === undefined) return undefined;
+    pendingText.current = null;
+    onDraftChange?.(false);
+    if (!raw.trim()) return { value: undefined };
+    const number = parseLocalizedFloat(raw, DECIMAL_SEPARATOR);
+    if (number !== undefined && number >= min) return { value: number };
+    setText(toLocalizedString(normalizedValue, DECIMAL_SEPARATOR));
+    return undefined;
+  }, [draftFlushRef, text, onDraftChange, min, normalizedValue]);
+  useImperativeHandle(draftFlushRef, () => takeDraft, [takeDraft]);
   const handleBlur = () => {
-    if (text.trim() === '') {
-      onChange?.(undefined);
-      return;
-    }
-
-    const numValue = parseLocalizedFloat(text, DECIMAL_SEPARATOR);
-
-    if (numValue !== undefined && numValue >= min) {
-      onChange?.(numValue);
-    } else {
-      setText(toLocalizedString(normalizedValue, DECIMAL_SEPARATOR));
-    }
+    const draft = takeDraft();
+    if (draft) onChange?.(draft.value);
   };
 
   const handleChangeText = (s: string) => {
-    if (DECIMAL_PATTERN.test(s) || s === '') {
+    if (s !== text && DECIMAL_PATTERN.test(s)) {
+      pendingText.current = { raw: s, basedOn: normalizedValue };
       setText(s);
+      onDraftChange?.(s !== toLocalizedString(normalizedValue, DECIMAL_SEPARATOR));
       onChangeText?.(s);
     }
   };
@@ -133,7 +158,7 @@ export default function LocalizedFloatInput({
   const inputContent = (
     <>
       <TextInput
-        style={[inputStyle, webOnlyInputStyle]}
+        style={[inputStyle, style, webOnlyInputStyle]}
         value={text}
         onChangeText={handleChangeText}
         onBlur={handleBlur}
@@ -142,6 +167,7 @@ export default function LocalizedFloatInput({
         editable={editable}
         ref={textInput}
         accessibilityLabel={label}
+        {...feedbackProps}
         {...describedBy(errorId, Boolean(error))}
       />
       {unit ? (

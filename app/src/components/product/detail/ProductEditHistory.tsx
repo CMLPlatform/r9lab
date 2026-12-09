@@ -20,6 +20,7 @@ const FIELD_LABELS: Record<string, string> = {
   height_cm: 'height',
   width_cm: 'width',
   depth_cm: 'depth',
+  weight_confirmed: 'weight check',
   circularity_properties: 'circularity',
 };
 

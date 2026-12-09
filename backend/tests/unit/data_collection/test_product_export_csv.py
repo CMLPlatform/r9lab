@@ -1,15 +1,23 @@
 """Unit tests for product export CSV rendering."""
 
-from app.api.data_collection.presentation.product_export import CSV_COLUMNS, _csv_safe, render_products_csv
+import pytest
+
+from app.api.data_collection.presentation.csv_export import csv_safe
+from app.api.data_collection.presentation.product_export import CSV_COLUMNS, render_products_csv
 
 
-def test_csv_safe_neutralises_spreadsheet_formulas() -> None:
-    """User text a spreadsheet would evaluate is kept as text; everything else passes through."""
-    assert _csv_safe("=HYPERLINK(1)") == "'=HYPERLINK(1)"
-    assert _csv_safe("@SUM(A1)") == "'@SUM(A1)"
-    assert _csv_safe("Kettle") == "Kettle"
-    assert _csv_safe(-1.5) == -1.5
-    assert _csv_safe(None) is None
+@pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20"])
+def test_csv_protects_labels_with_spreadsheet_prefixes(prefix: str) -> None:
+    """Preserve the label as text when a spreadsheet could interpret the first character."""
+    label = prefix + "Kettle"
+    assert csv_safe(label) == "'" + label
+
+
+def test_csv_keeps_plain_labels_and_nontext_values() -> None:
+    """Ordinary labels, empty cells and negative measurements retain their values."""
+    assert csv_safe("Kettle") == "Kettle"
+    assert csv_safe(-1.5) == -1.5
+    assert csv_safe(None) is None
 
 
 def test_csv_starts_with_utf8_bom() -> None:

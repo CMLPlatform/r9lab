@@ -94,6 +94,25 @@ describe('LocalizedFloatInput', () => {
     expect(screen.getByDisplayValue('12.3')).toBeOnTheScreen();
   });
 
+  it('drops a focused draft when a different committed value replaces it', async () => {
+    const flush: { current: (() => { value: number | undefined } | undefined) | null } = {
+      current: null,
+    };
+    const onDraftChange = jest.fn();
+    const field = (value: number) => (
+      <LocalizedFloatInput value={value} draftFlushRef={flush} onDraftChange={onDraftChange} />
+    );
+    const { rerender } = await render(field(5));
+
+    await fireEvent.changeText(screen.getByDisplayValue('5'), '7');
+    expect(onDraftChange).toHaveBeenLastCalledWith(true);
+    await rerender(field(9));
+
+    expect(screen.getByDisplayValue('9')).toBeOnTheScreen();
+    expect(flush.current?.()).toBeUndefined();
+    expect(onDraftChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('input is not editable when editable=false', async () => {
     await render(<LocalizedFloatInput value={5} editable={false} />);
     expect(screen.getByDisplayValue('5').props.editable).toBe(false);

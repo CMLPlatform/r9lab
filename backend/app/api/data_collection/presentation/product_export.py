@@ -5,6 +5,7 @@ import io
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin
 
+from app.api.data_collection.presentation.csv_export import csv_safe
 from app.api.data_collection.presentation.product_reads import to_read_model
 from app.api.data_collection.schemas import (
     ComponentExportRead,
@@ -45,17 +46,6 @@ CSV_COLUMNS: tuple[str, ...] = (
     "updated_at",
     "image_urls",
 )
-
-
-# Leading characters a spreadsheet reads as a formula (OWASP ASVS 5.0 V1.2.10, CSV injection).
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
-def _csv_safe(value: object) -> object:
-    """Prefix user text a spreadsheet would evaluate with a quote so it stays text."""
-    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
-        return f"'{value}"
-    return value
 
 
 def _components(
@@ -112,5 +102,28 @@ def render_products_csv(products: Sequence[ProductExportRead]) -> str:
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
     writer.writeheader()
     for product in products:
-        writer.writerows({key: _csv_safe(value) for key, value in row.items()} for row in _csv_rows(product))
+        writer.writerows({key: csv_safe(value) for key, value in row.items()} for row in _csv_rows(product))
     return buffer.getvalue()
+
+
+def mass_check_tree(node: Product, children_by_parent_id: dict[int, list[Product]]) -> dict[str, Any]:
+    """Map a loaded product tree to the export's JSON shape, keeping only what the mass checks read."""
+    return {
+        "id": node.id,
+        "name": node.name,
+        "description": node.description,
+        "product_type_id": node.product_type_id,
+        "weight_g": node.weight_g,
+        "weight_confirmed": node.weight_confirmed,
+        "amount_in_parent": node.amount_in_parent,
+        "height_cm": node.height_cm,
+        "width_cm": node.width_cm,
+        "depth_cm": node.depth_cm,
+        "bill_of_materials": [
+            {"material_id": row.material_id, "quantity": row.quantity, "unit": row.unit}
+            for row in node.bill_of_materials or []
+        ],
+        "components": [
+            mass_check_tree(child, children_by_parent_id) for child in children_by_parent_id.get(node.id, [])
+        ],
+    }

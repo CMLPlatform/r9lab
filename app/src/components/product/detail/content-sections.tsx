@@ -4,7 +4,10 @@ import type { View } from 'react-native';
 import type { SectionKey } from '@/components/base/SectionNavContext';
 import ProductDescription from '@/components/product/ProductDescription';
 import ProductVideo from '@/components/product/ProductVideo';
+import type { InlineMassFinding } from '@/features/products/massCheck';
 import { entityLabel, type Product } from '@/types/Product';
+import { MassCheckSummary } from './MassCheckSummary';
+import { feedbackForField } from './massFieldFeedback';
 import { OverviewFacts } from './OverviewFacts';
 import ProductCircularityProperties from './ProductCircularityProperties';
 import ProductComponents from './ProductComponents';
@@ -24,6 +27,10 @@ export type SectionRenderProps = {
   onModelChange: ComponentProps<typeof ProductTags>['onModelChange'];
   onAmountInParentChange: ComponentProps<typeof ProductTags>['onAmountChange'];
   onTypeChange: ComponentProps<typeof ProductType>['onTypeChange'];
+  /** Mass checks on the weight and amount being edited; empty outside edit mode. */
+  massFindings?: InlineMassFinding[];
+  massBlockingField?: InlineMassFinding['field'];
+  onConfirmWeight?: (confirmed: boolean) => void;
   onChangePhysicalProperties: ComponentProps<
     typeof ProductPhysicalProperties
   >['onChangePhysicalProperties'];
@@ -100,6 +107,13 @@ export const SECTIONS: SectionConfig[] = [
               onModelChange={props.onModelChange}
               onAmountChange={props.onAmountInParentChange}
               isComponent={props.isProductComponent}
+              amountFeedback={feedbackForField(
+                'amountInParent',
+                props.massFindings ?? [],
+                props.massBlockingField,
+                props.product,
+                props.onConfirmWeight,
+              )}
             />
             <ProductType
               product={props.product}
@@ -153,7 +167,20 @@ export const SECTIONS: SectionConfig[] = [
           product={props.product}
           editMode={props.editMode}
           onChangePhysicalProperties={props.onChangePhysicalProperties}
+          weightFeedback={feedbackForField(
+            'weight',
+            props.massFindings ?? [],
+            props.massBlockingField,
+            props.product,
+            props.onConfirmWeight,
+          )}
         />
+        {/* The whole tree's checks, for a saved base product; edit mode has the inline ones. */}
+        {!props.editMode &&
+        props.product.role === 'product' &&
+        typeof props.product.id === 'number' ? (
+          <MassCheckSummary productId={props.product.id} />
+        ) : null}
         <ProductMaterials
           product={props.product}
           editMode={props.editMode}

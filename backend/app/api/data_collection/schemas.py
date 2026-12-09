@@ -49,6 +49,10 @@ MAX_BOM_ENTRIES = 100
 MAX_COMPONENTS_PER_LEVEL = 100
 MAX_VIDEOS_PER_PRODUCT = 5
 MAX_COMPONENT_AMOUNT = 1_000
+WEIGHT_CONFIRMED_DESCRIPTION = (
+    "The contributor checked this weight against the mass checks and says it is right. "
+    "An update that changes the weight or the amount clears it unless it sends it again."
+)
 
 
 def validate_material_or_components(bill_of_materials: Collection, components: Collection) -> None:
@@ -70,10 +74,11 @@ class ProductBase(PhysicalPropertiesFields, ProductCircularityPropertiesInputFie
     description: MultilineUserText | None = Field(default=None, max_length=500)
     brand: NormalizedBrandText = Field(default=None, max_length=100)
     model: SingleLineUserText | None = Field(default=None, max_length=100)
-    weight_g: float | None = Field(default=None, gt=0)
-    height_cm: float | None = Field(default=None, gt=0)
-    width_cm: float | None = Field(default=None, gt=0)
-    depth_cm: float | None = Field(default=None, gt=0)
+    weight_g: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    height_cm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    width_cm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    depth_cm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    weight_confirmed: bool = Field(default=False, description=WEIGHT_CONFIRMED_DESCRIPTION)
 
 
 ### Component read schema ###
@@ -315,10 +320,11 @@ class ProductUpdate(BaseUpdateSchema, ProductCircularityPropertiesInputFields):
     )
 
     # Physical properties
-    weight_g: float | None = Field(default=None, gt=0)
-    height_cm: float | None = Field(default=None, gt=0)
-    width_cm: float | None = Field(default=None, gt=0)
-    depth_cm: float | None = Field(default=None, gt=0)
+    weight_g: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    height_cm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    width_cm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    depth_cm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    weight_confirmed: bool = Field(default=False, description=WEIGHT_CONFIRMED_DESCRIPTION)
 
 
 class ProductRevisionRead(BaseModel):

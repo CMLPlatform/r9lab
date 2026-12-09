@@ -189,6 +189,10 @@ class Product(ProductFieldsMixin, TimeStampMixinBare, Base):
     product_type_id: Mapped[int | None] = mapped_column(ForeignKey("producttype.id"), default=None)
     product_type: Mapped[ProductType] = relationship(uselist=False)
 
+    # The contributor checked a weight the mass checks query and says it is right. Cleared when
+    # the weight or the amount changes (see apply_product_update).
+    weight_confirmed: Mapped[bool] = mapped_column(server_default=text("false"), default=False)
+
     # Optimistic-concurrency token, sent as the ETag. Bumped by update_product only, so
     # it tracks the row's own fields, not its media, components, or bill of materials.
     version: Mapped[int] = mapped_column(server_default=text("1"), default=1)

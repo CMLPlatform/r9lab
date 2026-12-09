@@ -27,6 +27,11 @@ describe('totalMaterialMassG', () => {
     expect(totalMaterialMassG([row(200, 'g'), row(3, 'm', 2)])).toBeUndefined();
     expect(totalMaterialMassG([])).toBeUndefined();
   });
+
+  it('counts recorded masses even when the amount resembles a historical stand-in', () => {
+    expect(totalMaterialMassG([row(42, 'g', 1)])).toBe(42);
+    expect(totalMaterialMassG([row(200, 'g', 2), row(42, 'kg', 1)])).toBe(42_200);
+  });
 });
 
 describe('bomWarnings', () => {

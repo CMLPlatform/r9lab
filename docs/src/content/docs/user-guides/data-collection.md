@@ -42,14 +42,41 @@ a guess.
 ## Measurements
 
 Physical properties are the item's overall size in centimetres (width, height, depth as it sits in
-front of you) and its mass in grams. Enter what you measured. Leave a field empty rather than
-typing `0`: empty means "not recorded", zero means a weightless or flat object. Sub-gram masses
-(screws, clips) are fine as decimals.
+front of you) and its mass in grams. Enter what you measured. Leave a field empty if you did not
+measure it. The form requires a value above zero, and it accepts decimals for sub-gram parts such
+as screws and clips.
 
 The components list on a record adds up the weights of its components, each times its amount. A
 component you weighed counts as a whole; one you did not weigh counts through its own components.
 If some components have no weight, the list shows the total as "at least" and says how many are
 missing.
+
+### Weight checks
+
+When you enter a weight or amount, the app checks it against the parent record and the record's
+own parts. A part cannot weigh more than the whole it belongs to. Some checks stop the save,
+while others ask you to check the entry:
+
+- **Stops the save:** a part heavier than its parent, an amount that makes the parts heavier than
+  the parent, or parts that add up to more than 1.25 times the parent.
+- **Asks you to check:** parts that add up to 1.15 to 1.25 times the parent, a weight about 10,
+  100 or 1,000 times the parts with the same name, a weight under 1 mg or over a tonne.
+
+If a decimal slip would explain the gap, the message suggests a weight to check. If you have checked
+the measurement and it is right, confirm it next to the warning to save it. The confirmation stays
+with that weight and amount. Changing either clears it. A confirmation does not make the weights
+add up, and the check still shows the finding. Weights and amounts already on the record do not
+block other edits.
+
+A new weight or amount waits while the app loads or refreshes the parent. If the parent is
+unavailable, the app says which comparison it skipped and still lets you save or queue the edit. It checks
+the parts it can see. It says when that total is incomplete.
+
+A saved product's Properties section shows a **Mass check** for the whole product. It shows the
+recorded weight, the parts total and the gap when the parts total is complete. It also shows checks
+from every level of the tree and notes on incomplete records. A bill-of-materials row with 42 g or
+42 kg of material 1 may be a historical stand-in. The check flags it for review but keeps the
+recorded value in material totals.
 
 The circularity notes ask for three observations. *Disassemblability* is how easily the item comes
 apart and whether doing so damages the parts: tools needed, glued or welded joins, and anything you

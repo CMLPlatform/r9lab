@@ -952,6 +952,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/products/{product_id}/mass-check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Check a base product's recorded masses
+     * @description Run the mass sense checks over a base product and every component below it.
+     *
+     *     Returns the recorded weight, the first-level parts sum and the gap between them, and one
+     *     finding per failed check: a part heavier than its parent, parts that add up to more or much
+     *     less than their parent, a likely decimal or unit slip, an impossible density, and possible
+     *     stand-ins in bills of materials. The app asks for confirmation before saving a changed
+     *     weight or amount that triggers an error.
+     */
+    get: operations['get_product_mass_check_v1_products__product_id__mass_check_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/products/{product_id}/components/tree': {
     parameters: {
       query?: never;
@@ -3714,6 +3740,12 @@ export interface components {
       brand?: string | null;
       /** Model */
       model?: string | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right. An update that changes the weight or the amount clears it unless it sends it again.
+       * @default false
+       */
+      weight_confirmed: boolean;
       /** Product Type Id */
       product_type_id?: number | null;
       /**
@@ -3773,6 +3805,12 @@ export interface components {
       id: number;
       /** Product Type Id */
       product_type_id?: number | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right.
+       * @default false
+       */
+      weight_confirmed: boolean;
       /**
        * Version
        * @description Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.
@@ -3854,6 +3892,12 @@ export interface components {
       /** Product Type Id */
       product_type_id?: number | null;
       /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right.
+       * @default false
+       */
+      weight_confirmed: boolean;
+      /**
        * Version
        * @description Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.
        * @default 1
@@ -3912,6 +3956,12 @@ export interface components {
       id: number;
       /** Product Type Id */
       product_type_id?: number | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right.
+       * @default false
+       */
+      weight_confirmed: boolean;
       /**
        * Version
        * @description Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.
@@ -3976,6 +4026,12 @@ export interface components {
       id: number;
       /** Product Type Id */
       product_type_id?: number | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right.
+       * @default false
+       */
+      weight_confirmed: boolean;
       /**
        * Version
        * @description Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.
@@ -4308,6 +4364,108 @@ export interface components {
       /** Mdns Name */
       mdns_name?: string | null;
     };
+    /**
+     * MassCheckRead
+     * @description Recorded mass, parts sum and the findings for one product tree.
+     */
+    MassCheckRead: {
+      /** Product Id */
+      product_id: number | null;
+      /**
+       * Recorded G
+       * @description The product's own recorded weight.
+       */
+      recorded_g: number | null;
+      /**
+       * Parts G
+       * @description Total component weight in grams, counting the amount at each level. An unweighed component contributes the total of its own parts. Null when the product has no components.
+       */
+      parts_g: number | null;
+      /**
+       * Parts Missing
+       * @description Number of unweighed leaf components reached while adding up the parts.
+       */
+      parts_missing: number;
+      /**
+       * Gap G
+       * @description Recorded weight minus parts; negative when the parts weigh more.
+       */
+      gap_g: number | null;
+      /** Findings */
+      findings: components['schemas']['MassFinding'][];
+    };
+    /**
+     * MassFinding
+     * @description One check that failed on one product or component.
+     */
+    MassFinding: {
+      rule: components['schemas']['MassRule'];
+      severity: components['schemas']['MassSeverity'];
+      /**
+       * Category
+       * @description 'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for possible stand-ins.
+       */
+      category: string;
+      /**
+       * Node Id
+       * @description The product or component the finding is about.
+       */
+      node_id: number | null;
+      /** Node Name */
+      node_name: string;
+      /** Message */
+      message: string;
+      /**
+       * Recorded G
+       * @description The recorded value the check read, in grams.
+       */
+      recorded_g?: number | null;
+      /**
+       * Reference G
+       * @description What it was compared with, in grams.
+       */
+      reference_g?: number | null;
+      /**
+       * Suggested G
+       * @description A weight that would make the parent add up, when a decimal slip would explain it.
+       */
+      suggested_g?: number | null;
+      /**
+       * Confirmed
+       * @description True for a finding about a recorded weight or amount that the contributor checked.
+       * @default false
+       */
+      confirmed: boolean;
+    };
+    /**
+     * MassRule
+     * @description Which check produced a finding.
+     * @enum {string}
+     */
+    MassRule:
+      | 'weight_not_positive'
+      | 'weight_zero'
+      | 'weight_too_small'
+      | 'weight_too_large'
+      | 'component_heavier_than_parent'
+      | 'amount_exceeds_parent'
+      | 'parts_exceed_parent'
+      | 'parts_below_parent'
+      | 'leaf_sum_mismatch'
+      | 'unit_slip_siblings'
+      | 'density_too_high'
+      | 'density_too_low'
+      | 'filler_bom_row'
+      | 'leaf_without_weight'
+      | 'leaf_without_material'
+      | 'placeholder_name'
+      | 'duplicate_sibling_names';
+    /**
+     * MassSeverity
+     * @description How the app treats a finding: an error blocks a save until confirmed, a warning asks, info shows.
+     * @enum {string}
+     */
+    MassSeverity: 'error' | 'warning' | 'info';
     /**
      * MaterialCreateWithCategories
      * @description Schema for creating a material with links to existing categories.
@@ -5004,6 +5162,12 @@ export interface components {
       brand?: string | null;
       /** Model */
       model?: string | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right. An update that changes the weight or the amount clears it unless it sends it again.
+       * @default false
+       */
+      weight_confirmed: boolean;
       /** Product Type Id */
       product_type_id?: number | null;
       /**
@@ -5063,6 +5227,12 @@ export interface components {
       id: number;
       /** Product Type Id */
       product_type_id?: number | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right.
+       * @default false
+       */
+      weight_confirmed: boolean;
       /**
        * Version
        * @description Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.
@@ -5152,6 +5322,12 @@ export interface components {
       /** Product Type Id */
       product_type_id?: number | null;
       /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right.
+       * @default false
+       */
+      weight_confirmed: boolean;
+      /**
        * Version
        * @description Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.
        * @default 1
@@ -5203,6 +5379,12 @@ export interface components {
       id: number;
       /** Product Type Id */
       product_type_id?: number | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right.
+       * @default false
+       */
+      weight_confirmed: boolean;
       /**
        * Version
        * @description Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.
@@ -5400,6 +5582,12 @@ export interface components {
       width_cm?: number | null;
       /** Depth Cm */
       depth_cm?: number | null;
+      /**
+       * Weight Confirmed
+       * @description The contributor checked this weight against the mass checks and says it is right. An update that changes the weight or the amount clears it unless it sends it again.
+       * @default false
+       */
+      weight_confirmed: boolean;
     };
     /**
      * ProfileVisibility
@@ -8444,6 +8632,44 @@ export interface operations {
         content: {
           'application/json': components['schemas']['ProductExportRead'][];
           'text/csv': string;
+        };
+      };
+      /** @description The export is too large (components nested more than 10 levels deep, or more than 5,000 components) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  get_product_mass_check_v1_products__product_id__mass_check_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        product_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MassCheckRead'];
         };
       };
       /** @description The export is too large (components nested more than 10 levels deep, or more than 5,000 components) */

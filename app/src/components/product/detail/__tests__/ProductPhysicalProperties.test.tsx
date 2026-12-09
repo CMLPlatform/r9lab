@@ -1,7 +1,16 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 import ProductPhysicalProperties from '@/components/product/detail/ProductPhysicalProperties';
-import { baseProduct as _base, renderWithProviders } from '@/test-utils/index';
+import {
+  MeasurementDraftChangeContext,
+  type WeightDraftFlush,
+  WeightDraftFlushContext,
+} from '@/features/products/amountDraftFlush';
+import {
+  baseProduct as _base,
+  queryAllHostsByProps,
+  renderWithProviders,
+} from '@/test-utils/index';
 import type { PhysicalProperties, Product } from '@/types/Product';
 
 // Mock SVGCube to avoid react-native-svg in tests
@@ -57,6 +66,55 @@ describe('ProductPhysicalProperties', () => {
     expect(screen.queryByDisplayValue('NaN')).toBeNull();
     expect(screen.getAllByDisplayValue('')).toHaveLength(4);
   });
+
+  it('reports accepted weight keystrokes while they are still local to the field', async () => {
+    const changed = jest.fn();
+    await renderWithProviders(
+      <MeasurementDraftChangeContext.Provider value={changed}>
+        <ProductPhysicalProperties product={baseProduct} editMode />
+      </MeasurementDraftChangeContext.Provider>,
+    );
+    const weight = screen.getByLabelText('Weight');
+    await fireEvent.changeText(weight, '3');
+    await fireEvent.changeText(weight, '30');
+    await fireEvent.changeText(weight, 'bad');
+    await fireEvent(weight, 'blur');
+    expect(changed.mock.calls).toEqual([
+      ['weight', true],
+      ['weight', true],
+      ['weight', false],
+    ]);
+  });
+
+  it.each([
+    ['740.5', 740.5],
+    ['', undefined],
+  ] as const)(
+    'consumes a focused weight draft "%s" exactly once before blur',
+    async (raw, expected) => {
+      const flush: { current: WeightDraftFlush | null } = { current: null };
+      const changed = jest.fn();
+      const committed = jest.fn();
+      await renderWithProviders(
+        <MeasurementDraftChangeContext.Provider value={changed}>
+          <WeightDraftFlushContext.Provider value={flush}>
+            <ProductPhysicalProperties
+              product={baseProduct}
+              editMode
+              onChangePhysicalProperties={committed}
+            />
+          </WeightDraftFlushContext.Provider>
+        </MeasurementDraftChangeContext.Provider>,
+      );
+      const weight = screen.getByLabelText('Weight');
+      await fireEvent.changeText(weight, raw);
+      expect(flush.current?.()).toEqual({ value: expected });
+      expect(changed).toHaveBeenLastCalledWith('weight', false);
+      expect(flush.current?.()).toBeUndefined();
+      await fireEvent(weight, 'blur');
+      expect(committed).not.toHaveBeenCalled();
+    },
+  );
 
   it('calls onChangePhysicalProperties when a value changes', async () => {
     const onChangePhysicalProperties = jest.fn();
@@ -156,6 +214,39 @@ describe('ProductPhysicalProperties validation messages', () => {
     expect(input.props.accessibilityDescribedBy).toBe(message.props.nativeID);
     expect(message.props.accessibilityRole).toBe('alert');
   });
+
+  it.each([true, false])(
+    'describes a weight finding and marks only blocked values invalid (%s)',
+    async (blocked) => {
+      const message = '160 g exceeds the 100 g product weight.';
+      await renderWithProviders(
+        <ProductPhysicalProperties
+          product={baseProduct}
+          editMode
+          weightFeedback={{
+            findings: [
+              {
+                rule: 'component_heavier_than_parent',
+                field: 'weight',
+                severity: 'error',
+                message,
+              },
+            ],
+            blocked,
+            confirmed: false,
+            confirmLabel: 'I checked the weight',
+          }}
+        />,
+      );
+      const input = screen.getByLabelText('Weight');
+      const [description] = queryAllHostsByProps({
+        nativeID: input.props.accessibilityDescribedBy,
+      });
+      expect(description).toHaveTextContent(`Check this weight. ${message}`);
+      expect(input.props.accessibilityHint).toContain(message);
+      expect(input.props['aria-invalid']).toBe(blocked || undefined);
+    },
+  );
 
   it('leaves the valid dimensions unflagged', async () => {
     await renderWithProviders(<ProductPhysicalProperties product={zeroWeight} editMode={true} />);

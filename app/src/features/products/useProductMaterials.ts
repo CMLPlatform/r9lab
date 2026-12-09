@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { invalidateProductQuery } from '@/features/product-entity/queries';
+import { MASS_CHECK_QUERY_KEY } from '@/features/products/queries';
 import { useAppFeedback } from '@/hooks/useAppFeedback';
 import { ApiError } from '@/services/api/errors';
 import {
@@ -41,9 +42,10 @@ export function useProductMaterials(product: Product, enabled: boolean) {
   });
   const optionsQuery = useQuery({ ...materialOptionsQueryOptions, enabled: active });
 
-  const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: productMaterialsKey(product) });
+  const refresh = () => {
     if (productId !== undefined) invalidateProductQuery(queryClient, productId);
+    void queryClient.invalidateQueries({ queryKey: MASS_CHECK_QUERY_KEY });
+    return queryClient.invalidateQueries({ queryKey: productMaterialsKey(product) });
   };
   const onError = (title: string) => (error: Error) =>
     feedback.error(

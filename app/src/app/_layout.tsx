@@ -43,6 +43,7 @@ import { useTermsAcceptance } from '@/features/auth/useTermsAcceptance';
 import { PRODUCT_SHORTCUT_GROUPS } from '@/features/products/productShortcutGroups';
 import {
   onResumedSaveError,
+  onSavedProduct,
   ResumedSaveNotice,
   SAVE_PRODUCT_MUTATION_KEY,
   saveProductMutationFn,
@@ -103,6 +104,7 @@ const queryClient = new QueryClient({
 // re-attaches one by key before resumePausedMutations() runs it.
 queryClient.setMutationDefaults(SAVE_PRODUCT_MUTATION_KEY, {
   mutationFn: saveProductMutationFn,
+  onSuccess: onSavedProduct(queryClient),
   onError: onResumedSaveError(queryClient),
 });
 

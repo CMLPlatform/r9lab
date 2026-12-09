@@ -1,6 +1,7 @@
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 import { API_URL } from '@/config';
+import type { ApiMassCheck } from '@/types/api';
 import { mockAdminUser, mockUser } from './api-mocks';
 
 /**
@@ -68,6 +69,16 @@ export const handlers = [
   }),
   // The detail page's weight total. Empty, so the line stays hidden unless a test sets a tree.
   http.get(`${API_URL}/products/:id/components/tree`, () => HttpResponse.json([])),
+  http.get(`${API_URL}/products/:id/mass-check`, ({ params }) =>
+    HttpResponse.json({
+      product_id: Number(params.id),
+      recorded_g: null,
+      parts_g: null,
+      parts_missing: 0,
+      gap_g: null,
+      findings: [],
+    } satisfies ApiMassCheck),
+  ),
   // Bill-of-materials routes, the same for products and components. Happy-path
   // echoes: a test that cares about the body or a failure overrides them.
   http.get(`${API_URL}/materials`, () =>

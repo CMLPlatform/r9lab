@@ -14,7 +14,11 @@ import type { SectionKey } from '@/components/base/SectionNavContext';
 import { SectionNavContext } from '@/components/base/SectionNavContext';
 import { SectionNavLayout } from '@/components/base/SectionNavLayout';
 import ProductDetailsSkeleton from '@/components/product/ProductDetailsSkeleton';
-import { AmountDraftFlushContext } from '@/features/products/amountDraftFlush';
+import {
+  AmountDraftFlushContext,
+  MeasurementDraftChangeContext,
+  WeightDraftFlushContext,
+} from '@/features/products/amountDraftFlush';
 import { productMetaDescription } from '@/features/products/productPageHelpers';
 import { useProductFiles } from '@/features/products/useProductFiles';
 import type { UseProductFormOptions } from '@/features/products/useProductForm';
@@ -26,6 +30,7 @@ import { entityLabelTitle, type Product } from '@/types/Product';
 import { ProductPageContent } from './Content';
 import { visibleSections } from './content-sections';
 import { ProductFabControls } from './FabControls';
+import { findingDescription } from './massFieldFeedback';
 import { ProductPageErrorState, ProductPageLoadingState } from './States';
 
 function useErrorSummaryPressHandler(
@@ -129,12 +134,29 @@ function ContentHandover({ fade, children }: { fade: boolean; children: ReactNod
   );
 }
 
+function ProductEditDrafts({
+  page,
+  children,
+}: {
+  page: ReturnType<typeof useProductPageScreen>;
+  children: ReactNode;
+}) {
+  return (
+    <AmountDraftFlushContext.Provider value={page.amountFlushRef}>
+      <WeightDraftFlushContext.Provider value={page.weightFlushRef}>
+        <MeasurementDraftChangeContext.Provider value={page.actions.onMeasurementDraftChange}>
+          {children}
+        </MeasurementDraftChangeContext.Provider>
+      </WeightDraftFlushContext.Provider>
+    </AmountDraftFlushContext.Provider>
+  );
+}
+
 export function ProductDetailScreen({ formOptions }: { formOptions: UseProductFormOptions }) {
-  const { theme, screen, editing, streaming, capabilities, actions, amountFlushRef } =
-    useProductPageScreen(formOptions);
+  const page = useProductPageScreen(formOptions);
+  const { theme, screen, editing, streaming, capabilities, actions } = page;
   // Same query ProductFiles reads; here it decides whether the section is offered and empty.
   const { isLab, files: researchFiles } = useProductFiles(screen.product);
-  const hasResearchFiles = researchFiles.length > 0;
   const { isLg } = useBreakpoint();
   const scrollRef = useRef<ScrollView>(null);
   const nav = useSectionNav((y) => scrollRef.current?.scrollTo({ y, animated: true }));
@@ -183,7 +205,7 @@ export function ProductDetailScreen({ formOptions }: { formOptions: UseProductFo
     isProductComponent: capabilities.isProductComponent,
     isLab,
     mediaStreamable,
-    hasResearchFiles,
+    hasResearchFiles: researchFiles.length > 0,
   });
 
   const content = (
@@ -197,7 +219,7 @@ export function ProductDetailScreen({ formOptions }: { formOptions: UseProductFo
       isProductComponent={capabilities.isProductComponent}
       isLab={isLab}
       mediaStreamable={mediaStreamable}
-      hasResearchFiles={hasResearchFiles}
+      hasResearchFiles={researchFiles.length > 0}
       scrollRef={scrollRef}
       onScroll={handleScroll}
       // Every field handler the content needs is in `actions`, under the same names.
@@ -208,7 +230,7 @@ export function ProductDetailScreen({ formOptions }: { formOptions: UseProductFo
   );
 
   return (
-    <AmountDraftFlushContext.Provider value={amountFlushRef}>
+    <ProductEditDrafts page={page}>
       <SectionNavContext.Provider value={nav}>
         <DocumentChrome product={screen.product} justSaved={editing.justSaved} />
         {/* The stack header is hidden behind TopNav at lg; same title node and back handler in-page. */}
@@ -230,6 +252,7 @@ export function ProductDetailScreen({ formOptions }: { formOptions: UseProductFo
           productId={typeof screen.product.id === 'number' ? screen.product.id : undefined}
           productName={screen.product.name ?? ''}
           fabExtended={editing.fabExtended}
+          massFeedback={findingDescription(actions.massFindings ?? [])}
           validationError={editing.validationResult.error}
           validationValid={editing.validationResult.isValid}
           errorCount={editing.validationResult.errorCount}
@@ -244,7 +267,7 @@ export function ProductDetailScreen({ formOptions }: { formOptions: UseProductFo
           streamTriggerRef={goLiveTriggerRef}
         />
       </SectionNavContext.Provider>
-    </AmountDraftFlushContext.Provider>
+    </ProductEditDrafts>
   );
 }
 

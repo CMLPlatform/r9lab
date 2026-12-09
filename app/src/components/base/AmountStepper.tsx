@@ -7,11 +7,18 @@ type AmountStepperProps = {
   value: number;
   onChange: (next: number) => void;
   min?: number;
+  max?: number;
   label?: string;
 };
 
 /** Integer stepper: 8 identical screws are one record with amount 8, not 8 records. */
-export function AmountStepper({ value, onChange, min = 1, label = 'Amount' }: AmountStepperProps) {
+export function AmountStepper({
+  value,
+  onChange,
+  min = 1,
+  max = Infinity,
+  label = 'Amount',
+}: AmountStepperProps) {
   const handleDecrement = useCallback(() => onChange(value - 1), [onChange, value]);
   const handleIncrement = useCallback(() => onChange(value + 1), [onChange, value]);
 
@@ -27,7 +34,12 @@ export function AmountStepper({ value, onChange, min = 1, label = 'Amount' }: Am
         −
       </AppButton>
       <AppText variant="data">{String(value)}</AppText>
-      <AppButton variant="outline" onPress={handleIncrement} accessibilityLabel="Increase amount">
+      <AppButton
+        variant="outline"
+        disabled={value >= max}
+        onPress={handleIncrement}
+        accessibilityLabel="Increase amount"
+      >
         +
       </AppButton>
     </View>
