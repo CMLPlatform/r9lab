@@ -40,7 +40,12 @@ const rules = (findings: ReturnType<typeof inlineMassFindings>) =>
 describe('inlineMassFindings', () => {
   it('is quiet for weights that fit the parent and the siblings', () => {
     expect(inlineMassFindings(withWeight(sibling(11), 310), fan)).toEqual([]);
-    expect(inlineMassFindings(withWeight(sibling(11), undefined), fan)).toEqual([]);
+  });
+
+  it('marks the total as partial when a part has no weight or known descendants', () => {
+    expect(rules(inlineMassFindings(withWeight(sibling(11), undefined), fan))).toEqual([
+      ['parts_total_incomplete', 'info'],
+    ]);
   });
 
   it('calls a part heavier than its parent an error and suggests the decimal slip', () => {
@@ -78,6 +83,14 @@ describe('inlineMassFindings', () => {
     });
   });
 
+  it('keeps a positive suggested weight for subgram namesakes', () => {
+    const fine = { ...fan, components: [part(11, 'Dust 1', 1e-8), part(12, 'Dust 2', 1e-8)] };
+    const findings = inlineMassFindings(part(13, 'Dust 3', 1e-7), fine);
+    expect(findings.find((finding) => finding.rule === 'unit_slip_siblings')?.suggestedG).toBe(
+      1e-8,
+    );
+  });
+
   it('checks a weight against its own parts', () => {
     expect(rules(inlineMassFindings(withWeight(fan, 90)))).toEqual([
       ['component_heavier_than_parent', 'error'],
@@ -113,6 +126,19 @@ describe('inlineMassFindings', () => {
       rule: 'parts_exceed_parent',
       field: 'weight',
       message: expect.stringContaining('at least'),
+    });
+  });
+
+  it('counts a changed amount for an unweighed assembly through its children', () => {
+    const assembly = { ...part(11, 'Motor', undefined), components: [part(14, 'Coil', 40, 2)] };
+    const parent = { ...withWeight(fan, 100), components: [assembly] };
+    const edited = { ...assembly, amountInParent: 2 };
+    expect(
+      blockingMassFinding(edited, inlineMassFindings(edited, parent, 'amountInParent'), assembly),
+    ).toMatchObject({
+      rule: 'parts_exceed_parent',
+      field: 'amountInParent',
+      message: expect.stringContaining('160 g'),
     });
   });
 

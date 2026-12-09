@@ -178,10 +178,12 @@ export const componentTreeQueryOptions = (id: number) =>
     queryFn: () => getComponentTree(id),
   });
 
+export const MASS_CHECK_QUERY_KEY = ['massCheck'] as const;
+
 /** The mass checks over a base product's whole tree; any save in the tree invalidates them. */
 export const massCheckQueryOptions = (id: number) =>
   queryOptions({
-    queryKey: ['massCheck', id] as const,
+    queryKey: [...MASS_CHECK_QUERY_KEY, id] as const,
     queryFn: () => getMassCheck(id),
   });
 
@@ -194,7 +196,7 @@ function invalidateAfterSave(queryClient: QueryClient, product: Product, savedId
   queryClient.invalidateQueries({ queryKey: ['products'] });
   queryClient.invalidateQueries({ queryKey: ['componentTree'] });
   // Any weight in a tree changes its root's mass check, and the root is not known here.
-  queryClient.invalidateQueries({ queryKey: ['massCheck'] });
+  queryClient.invalidateQueries({ queryKey: MASS_CHECK_QUERY_KEY });
   // The owner's counts (products, photos, weight) on the account and profile screens.
   queryClient.invalidateQueries({ queryKey: ['publicProfile'] });
 
@@ -312,6 +314,23 @@ export function onResumedSaveError(queryClient: QueryClient) {
 // Shown on the save/create button and in the toast when the mutation pauses.
 export const QUEUED_OFFLINE_LABEL = 'Queued. Sends when online';
 
+export function onSavedProduct(queryClient: QueryClient) {
+  return (savedId: number, { product, originalImages }: SaveProductVariables) => {
+    invalidateAfterSave(queryClient, product, savedId);
+    // The refetch above runs while the wider derivatives are still being
+    // generated, so it brings back the narrow width alone and the full-screen
+    // viewer stretches it. One late re-ask picks the rest up.
+    // NOTE: a single re-ask, not a poll; if generation ever outruns the delay,
+    // refetch until the expected widths are present instead.
+    if (savedANewImage(product, originalImages)) {
+      setTimeout(
+        () => invalidateAfterSave(queryClient, product, savedId),
+        DERIVATIVE_REFETCH_DELAY_MS,
+      );
+    }
+  };
+}
+
 export function useSaveProductMutation() {
   const queryClient = useQueryClient();
 
@@ -324,20 +343,7 @@ export function useSaveProductMutation() {
     mutationFn: saveProductMutationFn,
     retry: isRetryableSaveError,
 
-    onSuccess: (savedId, { product, originalImages }) => {
-      invalidateAfterSave(queryClient, product, savedId);
-      // The refetch above runs while the wider derivatives are still being
-      // generated, so it brings back the narrow width alone and the full-screen
-      // viewer stretches it. One late re-ask picks the rest up.
-      // NOTE: a single re-ask, not a poll; if generation ever outruns the delay,
-      // refetch until the expected widths are present instead.
-      if (savedANewImage(product, originalImages)) {
-        setTimeout(
-          () => invalidateAfterSave(queryClient, product, savedId),
-          DERIVATIVE_REFETCH_DELAY_MS,
-        );
-      }
-    },
+    onSuccess: onSavedProduct(queryClient),
 
     onError: (error, { product }) => {
       // A media-sync failure still wrote the entity, so the caches are stale.
@@ -366,7 +372,7 @@ export function useDeleteProductMutation() {
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['componentTree'] });
       // Any weight in a tree changes its root's mass check, and the root is not known here.
-      queryClient.invalidateQueries({ queryKey: ['massCheck'] });
+      queryClient.invalidateQueries({ queryKey: MASS_CHECK_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ['publicProfile'] });
 
       // Refresh the parent's components list; its role is unknown, so

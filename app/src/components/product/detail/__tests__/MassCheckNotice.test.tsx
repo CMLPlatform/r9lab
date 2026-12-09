@@ -1,8 +1,9 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { MassCheckNotice } from '@/components/product/detail/MassCheckNotice';
+import { feedbackForField } from '@/components/product/detail/massFieldFeedback';
 import type { InlineMassFinding } from '@/features/products/massCheck';
-import { renderWithProviders } from '@/test-utils/index';
+import { baseProduct, renderWithProviders } from '@/test-utils/index';
 
 const heavier: InlineMassFinding = {
   rule: 'component_heavier_than_parent',
@@ -11,47 +12,51 @@ const heavier: InlineMassFinding = {
   message: '1,200 g is more than Otter desk fan as a whole (900 g).',
   suggestedG: 120,
 };
-
-const ERROR_LEAD = /Check this weight\./;
-const SLIP_HINT = /120 g would fit: a decimal slip\?/;
+const amount: InlineMassFinding = {
+  ...heavier,
+  field: 'amountInParent',
+  rule: 'amount_exceeds_parent',
+};
+const component = { ...baseProduct, role: 'component' } as const;
 
 describe('MassCheckNotice', () => {
-  it('renders nothing without findings', async () => {
-    await renderWithProviders(<MassCheckNotice findings={[]} confirmed={false} />);
-    expect(screen.queryByTestId('mass-check-notice')).toBeNull();
-  });
-
-  it('says the severity in words, offers the slip and records a confirmation', async () => {
+  it('keeps one confirmation with the blocking field when both fields have findings', async () => {
     const onConfirm = jest.fn();
-    await renderWithProviders(
-      <MassCheckNotice findings={[heavier]} confirmed={false} onConfirm={onConfirm} />,
-    );
-
-    expect(screen.getByText(ERROR_LEAD)).toBeOnTheScreen();
-    expect(screen.getByText(SLIP_HINT)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('This weight is right'));
+    const findings = [heavier, amount];
+    const weight = feedbackForField('weight', findings, 'weight', component, onConfirm);
+    expect(weight).toBeDefined();
+    expect(
+      feedbackForField('amountInParent', findings, 'weight', component, onConfirm)?.onConfirm,
+    ).toBeUndefined();
+    if (!weight) throw new Error('Expected weight feedback');
+    await renderWithProviders(<MassCheckNotice descriptionId="weight-notice" {...weight} />);
+    expect(screen.getByText('Check this weight.', { exact: false })).toBeOnTheScreen();
+    expect(
+      screen.getByText('Could the scale reading be 120 g?', { exact: false }),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByText('Saves these values. The finding stays in the mass check.'),
+    ).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('switch', { name: 'I checked the weight and amount' }));
     expect(onConfirm).toHaveBeenCalledWith(true);
   });
 
-  it('asks the contributor to confirm both values for an amount finding', async () => {
-    const onConfirm = jest.fn();
-    const amountFinding: InlineMassFinding = {
-      rule: 'amount_exceeds_parent',
+  it('waits for the parent before allowing a contributor to confirm the full comparison', () => {
+    const pending: InlineMassFinding = {
+      rule: 'parent_pending',
       field: 'amountInParent',
-      severity: 'error',
-      message: '4 × 30 g is 120 g, more than Otter desk fan (100 g).',
+      severity: 'info',
+      message: 'Loading the parent.',
     };
-    await renderWithProviders(
-      <MassCheckNotice findings={[amountFinding]} confirmed={false} onConfirm={onConfirm} />,
-    );
-
-    expect(screen.getByText('Check the amount or weight.', { exact: false })).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('The weight and amount are right'));
-    expect(onConfirm).toHaveBeenCalledWith(true);
+    expect(
+      feedbackForField('weight', [heavier, pending], 'weight', component, jest.fn())?.onConfirm,
+    ).toBeUndefined();
   });
 
-  it('shows no switch outside edit mode', async () => {
-    await renderWithProviders(<MassCheckNotice findings={[heavier]} confirmed={false} />);
-    expect(screen.queryByLabelText('This weight is right')).toBeNull();
+  it('keeps an informational finding descriptive and offers no override', () => {
+    const note: InlineMassFinding = { ...heavier, severity: 'info' };
+    const weight = feedbackForField('weight', [note], undefined, component, jest.fn());
+    expect(weight).toMatchObject({ blocked: false, onConfirm: undefined });
+    expect(feedbackForField('amountInParent', [note], undefined, component)).toBeUndefined();
   });
 });

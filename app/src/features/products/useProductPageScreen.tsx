@@ -68,6 +68,7 @@ export function useProductPageScreen(formOptions: UseProductFormOptions) {
     isProductComponent,
     validationResult,
     massFindings,
+    massBlockingField,
     isLoading,
     isError,
     error,
@@ -84,11 +85,13 @@ export function useProductPageScreen(formOptions: UseProductFormOptions) {
     onTypeChange,
     onImagesChange,
     onAmountInParentChange,
+    onMeasurementDraftChange,
     onConfirmWeight,
     onVideoChange,
     saveAndExit,
     onProductDelete,
     amountFlushRef,
+    weightFlushRef,
   } = useProductForm(id, wrappedFormOptions);
 
   const parentProductId = product.role === 'component' ? product.parentID : undefined;
@@ -307,6 +310,8 @@ export function useProductPageScreen(formOptions: UseProductFormOptions) {
       onAmountInParentChange,
       // Not a handler, but the content takes it with them: the checks on the weight being typed.
       massFindings,
+      massBlockingField,
+      onMeasurementDraftChange,
       onConfirmWeight,
       onTypeChange,
       onChangePhysicalProperties,
@@ -318,5 +323,6 @@ export function useProductPageScreen(formOptions: UseProductFormOptions) {
       enterEditMode,
     },
     amountFlushRef,
+    weightFlushRef,
   };
 }

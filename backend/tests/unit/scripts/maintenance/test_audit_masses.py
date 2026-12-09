@@ -49,8 +49,21 @@ def test_audit_writes_one_csv_row_per_finding_and_a_report(tmp_path: Path) -> No
     }
     report = (tmp_path / "out" / audit_masses.REPORT_NAME).read_text()
     assert "Products checked: 2." in report
-    assert "- Products with error findings (filler rows aside): 1: 5" in report
-    assert "- Filler bill-of-materials rows (42 of material 1): 1 (1 in kg)" in report
+    assert "- Products with error findings: 1: 5" in report
+    assert "- Products with info findings: 1: 5" in report
+    assert "- Possible stand-ins (42 g or kg of material 1): 1 (1 in kg)" in report
+
+
+def test_csv_keeps_names_as_text_and_negative_weights_numeric(tmp_path: Path) -> None:
+    """CSV protection applies to both labels and preserves numeric measurements."""
+    product = {"id": 9, "name": "+Pump", "components": [{"id": 10, "name": "-Bracket", "weight_g": -2.5}]}
+    csv_path = tmp_path / audit_masses.CSV_NAME
+
+    audit_masses.write_csv(audit_masses.audit([product]), csv_path)
+
+    with csv_path.open(newline="") as handle:
+        row = next(row for row in csv.DictReader(handle) if row["rule"] == "weight_not_positive")
+    assert (row["product_name"], row["node_name"], row["recorded_g"]) == ("'+Pump", "'-Bracket", "-2.5")
 
 
 def test_audit_refuses_a_file_that_is_not_an_export(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

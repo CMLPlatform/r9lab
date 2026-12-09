@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { type JSX, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { type JSX, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { AppText } from '@/components/base/AppText';
 import { disabledTreatment } from '@/components/base/appButtonVariants';
@@ -10,11 +10,16 @@ import { Icon } from '@/components/base/Icon';
 import { InfoTooltip } from '@/components/base/InfoTooltip';
 import { PRESS_FADE, type PressState, pressFill } from '@/components/base/pressFeedback';
 import { MIN_TAP_TARGET } from '@/constants';
-import { AmountDraftFlushContext } from '@/features/products/amountDraftFlush';
+import {
+  AmountDraftFlushContext,
+  MeasurementDraftChangeContext,
+} from '@/features/products/amountDraftFlush';
 import { brandsSearchQueryOptions } from '@/features/products/queries';
 import { MAX_COMPONENT_AMOUNT } from '@/services/api/validation/productSchema';
 import { useAppTheme } from '@/theme/appThemeContext';
 import type { Product } from '@/types/Product';
+import { MassCheckNotice } from './MassCheckNotice';
+import { type MassFieldFeedback, massFieldAccessibility } from './massFieldFeedback';
 
 interface Props {
   product: Product;
@@ -22,6 +27,7 @@ interface Props {
   onModelChange?: (newModel: string) => void;
   onAmountChange?: (newAmount: number) => void;
   isComponent?: boolean;
+  amountFeedback?: MassFieldFeedback;
 }
 
 /** Edit-mode brand, model and amount controls; view mode states them in OverviewFacts. */
@@ -31,7 +37,9 @@ export default function ProductTags({
   onModelChange,
   onAmountChange,
   isComponent = false,
+  amountFeedback,
 }: Props) {
+  const noticeId = useId();
   const dialog = useDialog();
   const theme = useAppTheme();
 
@@ -71,22 +79,33 @@ export default function ProductTags({
   };
 
   return (
-    <View className="my-3 gap-2.5 flex-row flex-wrap">
-      <Chip
-        title={'Brand'}
-        onPress={onEditBrand}
-        icon={<Icon name="pencil" color={theme.colors.onPrimary} />}
-      >
-        {product.brand ?? 'Not recorded'}
-      </Chip>
-      <Chip
-        title={'Model'}
-        onPress={onEditModel}
-        icon={<Icon name="pencil" color={theme.colors.onPrimary} />}
-      >
-        {product.model ?? 'Not recorded'}
-      </Chip>
-      {isComponent ? <AmountChip product={product} onAmountChange={onAmountChange} /> : null}
+    <View className="my-3 gap-2">
+      <View className="gap-2.5 flex-row flex-wrap">
+        <Chip
+          title={'Brand'}
+          onPress={onEditBrand}
+          icon={<Icon name="pencil" color={theme.colors.onPrimary} />}
+        >
+          {product.brand ?? 'Not recorded'}
+        </Chip>
+        <Chip
+          title={'Model'}
+          onPress={onEditModel}
+          icon={<Icon name="pencil" color={theme.colors.onPrimary} />}
+        >
+          {product.model ?? 'Not recorded'}
+        </Chip>
+        {isComponent ? (
+          <AmountChip
+            product={product}
+            onAmountChange={onAmountChange}
+            feedbackProps={massFieldAccessibility(noticeId, amountFeedback)}
+          />
+        ) : null}
+      </View>
+      {isComponent && amountFeedback ? (
+        <MassCheckNotice descriptionId={noticeId} {...amountFeedback} />
+      ) : null}
 
       <SingleSelectFilterModal
         visible={brandModalVisible}
@@ -108,9 +127,11 @@ export default function ProductTags({
 function AmountChip({
   product,
   onAmountChange,
+  feedbackProps,
 }: {
   product: Product;
   onAmountChange?: (n: number) => void;
+  feedbackProps: ReturnType<typeof massFieldAccessibility>;
 }): JSX.Element {
   const { colors, tokens } = useAppTheme();
   const amount = product.amountInParent ?? 1;
@@ -125,26 +146,35 @@ function AmountChip({
           MAX_COMPONENT_AMOUNT,
         );
 
+  const notifyDraft = useContext(MeasurementDraftChangeContext);
   const commit = useCallback(
     (n: number): number => {
       const clamped = Math.min(Math.max(n, 1), MAX_COMPONENT_AMOUNT);
+      notifyDraft('amountInParent', false);
       onAmountChange?.(clamped);
       setDraftValue(null);
       return clamped;
     },
-    [onAmountChange],
+    [notifyDraft, onAmountChange],
   );
 
   // Draft on keystroke, commit on blur/submit, so "25" does not commit "2" first.
-  const handleTextChange = useCallback((text: string) => {
-    setDraftValue(text.replace(/[^0-9]/g, ''));
-  }, []);
+  const handleTextChange = useCallback(
+    (text: string) => {
+      const digits = text.replace(/[^0-9]/g, '');
+      if (digits === inputValue) return;
+      notifyDraft('amountInParent', digits !== String(amount));
+      setDraftValue(digits);
+    },
+    [amount, inputValue, notifyDraft],
+  );
 
   const takeDraft = useCallback((): number | undefined => {
     if (draftValue === null) return undefined;
+    notifyDraft('amountInParent', false);
     setDraftValue(null);
     return effectiveAmount === amount ? undefined : effectiveAmount;
-  }, [amount, draftValue, effectiveAmount]);
+  }, [amount, draftValue, effectiveAmount, notifyDraft]);
 
   const commitDraft = useCallback(() => {
     const pending = takeDraft();
@@ -200,6 +230,7 @@ function AmountChip({
           style={amountStyles.input}
           accessibilityLabel="Amount"
           accessibilityHint={`Enter a whole number from 1 to ${MAX_COMPONENT_AMOUNT}. R9lab corrects a value outside that range.`}
+          {...feedbackProps}
         />
         <StepButton
           icon="plus"

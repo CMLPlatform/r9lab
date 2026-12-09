@@ -56,8 +56,8 @@ describe('ProductPageContent — floating action clearance', () => {
     async (editMode) => {
       await renderContent({ editMode });
       const scroll = getHostByType('RCTScrollView');
-      expect(scroll.props.contentContainerStyle.paddingBottom).toBeGreaterThanOrEqual(
-        PRODUCTS_LIST_FAB_CLEARANCE,
+      expect(scroll.props.contentContainerStyle.paddingBottom).toBe(
+        editMode ? 16 : PRODUCTS_LIST_FAB_CLEARANCE,
       );
     },
   );

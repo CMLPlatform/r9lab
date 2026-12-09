@@ -1,10 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
 import type { ReactNode } from 'react';
 import { DialogProvider } from '@/components/base/DialogProvider';
 import { API_URL } from '@/config';
+import { massCheckQueryOptions } from '@/features/products/queries';
 import { useProductMaterials } from '@/features/products/useProductMaterials';
 import { baseProduct, server } from '@/test-utils/index';
 
@@ -17,6 +18,41 @@ describe('useProductMaterials', () => {
       </QueryClientProvider>
     );
   }
+
+  it.each(['add', 'update', 'remove'] as const)(
+    'refreshes the root check after a component material %s',
+    async (operation) => {
+      server.use(
+        http.get(`${API_URL}/components/:id/materials`, () => HttpResponse.json([])),
+        http.all(`${API_URL}/components/:id/materials/:materialId`, () => HttpResponse.json({})),
+      );
+      const component = { ...baseProduct, role: 'component' as const, id: 8, parentID: 2 };
+      const key = massCheckQueryOptions(1).queryKey;
+      const { result } = await renderHook(
+        () => ({ ...useProductMaterials(component, true), client: useQueryClient() }),
+        { wrapper },
+      );
+      const { client } = result.current;
+      client.setQueryData(key, {
+        product_id: 1,
+        recorded_g: 100,
+        parts_g: null,
+        parts_missing: 0,
+        gap_g: null,
+        findings: [],
+      });
+      await act(async () => {
+        if (operation === 'add') {
+          await result.current.add.mutateAsync({ materialID: 7, quantity: 42, unit: 'g' });
+        } else if (operation === 'update') {
+          await result.current.update.mutateAsync({ materialID: 7, quantity: 43 });
+        } else {
+          await result.current.remove.mutateAsync(7);
+        }
+      });
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    },
+  );
 
   it('saves two quick changes to one record in the order they were made', async () => {
     const bodies: unknown[] = [];

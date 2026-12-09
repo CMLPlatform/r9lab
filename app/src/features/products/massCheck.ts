@@ -1,4 +1,6 @@
 import type { Product } from '@/types/Product';
+import { formatMassGrams } from '@/utils/weight';
+import { totalComponentWeight } from './componentWeight';
 
 /*
  * The weight-field subset of the backend's mass checks
@@ -29,7 +31,10 @@ export type InlineMassFinding = {
     | 'parts_exceed_parent'
     | 'unit_slip_siblings'
     | 'weight_too_small'
-    | 'weight_too_large';
+    | 'weight_too_large'
+    | 'parts_total_incomplete'
+    | 'parent_pending'
+    | 'parent_unavailable';
   severity: MassSeverity;
   /** Which field the message belongs under. */
   field: 'weight' | 'amountInParent';
@@ -38,21 +43,20 @@ export type InlineMassFinding = {
   suggestedG?: number;
 };
 
-const grams = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const fmt = (g: number) => `${grams.format(g)} g`;
+const PARTIAL_TOTAL_NOTICE: InlineMassFinding = {
+  rule: 'parts_total_incomplete',
+  severity: 'info',
+  field: 'weight',
+  message:
+    'Some parts have no weight in the available records. The parts total includes only known weights.',
+};
 
 const amountOf = (product: Product) => product.amountInParent ?? 1;
 
-/** Known weight times amount. If a part was not weighed, the sum is only a lower bound. */
-function partsSum(parts: Product[]) {
-  let total = 0;
-  let partial = false;
-  for (const part of parts) {
-    const weight = part.physicalProperties.weight;
-    if (weight === undefined) partial = true;
-    else total += weight * amountOf(part);
-  }
-  return { total, partial };
+function positiveSuggestion(grams: number): number | undefined {
+  if (!Number.isFinite(grams) || grams <= 0) return undefined;
+  const rounded = Math.round(grams * 1e6) / 1e6;
+  return rounded > 0 && Number.isFinite(rounded) ? rounded : grams;
 }
 
 function slipPower(ratio: number): number | undefined {
@@ -76,75 +80,95 @@ function decimalSlip(weight: number, amount: number, others: number, parent: num
       if (!best || distance < best.distance) best = { fixed, distance };
     }
   }
-  return best ? Math.round(best.fixed * 1e6) / 1e6 : undefined;
+  return best && positiveSuggestion(best.fixed);
 }
 
 // A trailing letter or number ("Blade 2", "Frame-B") marks one of a set of namesakes.
 const NAMESAKE_SUFFIX = /[\s_#-]+(?:[a-z]|\d+)$/;
 const normalizedName = (name: string) => name.trim().toLowerCase().replace(NAMESAKE_SUFFIX, '');
 
+function compareWithParent(
+  product: Product,
+  parent: Product | undefined,
+  siblings: Product[],
+  editedField: InlineMassFinding['field'] | undefined,
+): InlineMassFinding[] {
+  const parentWeight = parent?.physicalProperties.weight;
+  if (!parent || !parentWeight) return [];
+  const weight = product.physicalProperties?.weight;
+  const amount = amountOf(product);
+  const limit = parentWeight * (1 + PART_OVER_PARENT_TOLERANCE) + SCALE_SLACK_G;
+  const { grams: siblingSum, missing } = totalComponentWeight(siblings);
+  // An unweighed assembly still contributes the known weight of its contents at its edited amount.
+  const contribution = totalComponentWeight([product]);
+  const partial = missing > 0 || contribution.missing > 0;
+  const findings: InlineMassFinding[] = [];
+  if (weight !== undefined && weight > limit) {
+    findings.push({
+      rule: 'component_heavier_than_parent',
+      severity: 'error',
+      field: 'weight',
+      message: `${formatMassGrams(weight)} is more than ${parent.name} as a whole (${formatMassGrams(parentWeight)}). A part cannot weigh more than what it is part of: check this weight, or the parent's.`,
+      suggestedG: partial ? undefined : decimalSlip(weight, amount, siblingSum, parentWeight),
+    });
+  } else if (weight !== undefined && weight * amount > limit) {
+    findings.push({
+      rule: 'amount_exceeds_parent',
+      severity: 'error',
+      field: editedField ?? 'amountInParent',
+      message: `${amount} × ${formatMassGrams(weight)} is ${formatMassGrams(weight * amount)}, more than ${parent.name} (${formatMassGrams(parentWeight)}). Check the amount or the weight.`,
+    });
+  } else {
+    const total = siblingSum + contribution.grams;
+    const ratio = total / parentWeight;
+    if (ratio > PARTS_OVER_WARNING_RATIO && total - parentWeight > SCALE_SLACK_G) {
+      findings.push({
+        rule: 'parts_exceed_parent',
+        severity: ratio > PARTS_OVER_ERROR_RATIO ? 'error' : 'warning',
+        field: editedField ?? 'weight',
+        message: `The parts of ${parent.name} add up to ${partial ? 'at least ' : ''}${formatMassGrams(total)}, ${ratio.toFixed(2)} times its ${formatMassGrams(parentWeight)}.`,
+        suggestedG:
+          partial || weight === undefined
+            ? undefined
+            : decimalSlip(weight, amount, siblingSum, parentWeight),
+      });
+    }
+  }
+  if (partial) findings.push(PARTIAL_TOTAL_NOTICE);
+  return findings;
+}
+
 /**
  * Checks on the weight and amount of `product` against its parent, its namesake siblings and
  * its own parts. `parent` is the parent's record with its first-level components, or undefined
  * for a base product or while it loads.
  */
-export function inlineMassFindings(product: Product, parent?: Product): InlineMassFinding[] {
+export function inlineMassFindings(
+  product: Product,
+  parent?: Product,
+  editedField?: InlineMassFinding['field'],
+): InlineMassFinding[] {
   // Form values can be partial while a record hydrates.
   const weight = product.physicalProperties?.weight;
-  if (weight === undefined || !(weight > 0)) return [];
-  const findings: InlineMassFinding[] = [];
+  const siblings = (parent?.components ?? []).filter((part) => part.id !== product.id);
+  if (!product.physicalProperties || (weight !== undefined && !(weight > 0))) return [];
+  const findings = compareWithParent(product, parent, siblings, editedField);
+  if (weight === undefined) return findings;
 
   if (weight < MIN_PLAUSIBLE_WEIGHT_G) {
     findings.push({
       rule: 'weight_too_small',
       severity: 'warning',
       field: 'weight',
-      message: `${fmt(weight)} is below what a lab scale reads. Weights are in grams.`,
+      message: `${formatMassGrams(weight)} is below what a lab scale reads. Weights are in grams.`,
     });
   } else if (weight > MAX_PLAUSIBLE_WEIGHT_G) {
     findings.push({
       rule: 'weight_too_large',
       severity: 'warning',
       field: 'weight',
-      message: `${fmt(weight)} is over a tonne. Weights are in grams.`,
+      message: `${formatMassGrams(weight)} is over a tonne. Weights are in grams.`,
     });
-  }
-
-  const parentWeight = parent?.physicalProperties.weight;
-  const amount = amountOf(product);
-  const siblings = (parent?.components ?? []).filter((part) => part.id !== product.id);
-
-  if (parent && parentWeight !== undefined && parentWeight > 0) {
-    const limit = parentWeight * (1 + PART_OVER_PARENT_TOLERANCE) + SCALE_SLACK_G;
-    const { total: siblingSum, partial } = partsSum(siblings);
-    if (weight > limit) {
-      findings.push({
-        rule: 'component_heavier_than_parent',
-        severity: 'error',
-        field: 'weight',
-        message: `${fmt(weight)} is more than ${parent.name} as a whole (${fmt(parentWeight)}). A part cannot weigh more than what it is part of: check this weight, or the parent's.`,
-        suggestedG: partial ? undefined : decimalSlip(weight, amount, siblingSum, parentWeight),
-      });
-    } else if (weight * amount > limit) {
-      findings.push({
-        rule: 'amount_exceeds_parent',
-        severity: 'error',
-        field: 'amountInParent',
-        message: `${amount} × ${fmt(weight)} is ${fmt(weight * amount)}, more than ${parent.name} (${fmt(parentWeight)}). Check the amount or the weight.`,
-      });
-    } else {
-      const total = siblingSum + weight * amount;
-      const ratio = total / parentWeight;
-      if (ratio > PARTS_OVER_WARNING_RATIO && total - parentWeight > SCALE_SLACK_G) {
-        findings.push({
-          rule: 'parts_exceed_parent',
-          severity: ratio > PARTS_OVER_ERROR_RATIO ? 'error' : 'warning',
-          field: 'weight',
-          message: `With this weight, the parts of ${parent.name} add up to ${partial ? 'at least ' : ''}${fmt(total)}, ${ratio.toFixed(2)} times its ${fmt(parentWeight)}.`,
-          suggestedG: partial ? undefined : decimalSlip(weight, amount, siblingSum, parentWeight),
-        });
-      }
-    }
   }
 
   const ownParts = product.components ?? [];
@@ -159,11 +183,12 @@ export function inlineMassFindings(product: Product, parent?: Product): InlineMa
       rule: partWeight > ownLimit ? 'component_heavier_than_parent' : 'amount_exceeds_parent',
       severity: 'error',
       field: 'weight',
-      message: `${heavyPart.name} weighs ${fmt(partWeight * partAmount)}${partAmount > 1 ? ' at its recorded amount' : ''}, more than this record as a whole (${fmt(weight)}). Check this weight, or the part's weight or amount.`,
+      message: `${heavyPart.name} weighs ${formatMassGrams(partWeight * partAmount)}${partAmount > 1 ? ' at its recorded amount' : ''}, more than this record as a whole (${formatMassGrams(weight)}). Check this weight, or the part's weight or amount.`,
     });
   }
 
-  const { total: ownSum, partial: ownPartial } = partsSum(ownParts);
+  const { grams: ownSum, missing } = totalComponentWeight(ownParts);
+  const ownPartial = missing > 0;
   const ownRatio = ownSum / weight;
   if (ownRatio > PARTS_OVER_WARNING_RATIO && ownSum - weight > SCALE_SLACK_G) {
     const power = ownPartial ? undefined : slipPower(ownRatio);
@@ -171,8 +196,8 @@ export function inlineMassFindings(product: Product, parent?: Product): InlineMa
       rule: 'parts_exceed_parent',
       severity: ownRatio > PARTS_OVER_ERROR_RATIO ? 'error' : 'warning',
       field: 'weight',
-      message: `Its parts add up to ${ownPartial ? 'at least ' : ''}${fmt(ownSum)}, ${ownRatio.toFixed(2)} times this weight. Check this weight, or the parts'.`,
-      suggestedG: power === undefined ? undefined : Math.round(weight * 10 ** power * 1e6) / 1e6,
+      message: `Its parts add up to ${ownPartial ? 'at least ' : ''}${formatMassGrams(ownSum)}, ${ownRatio.toFixed(2)} times this weight. Check this weight, or the parts'.`,
+      suggestedG: power === undefined ? undefined : positiveSuggestion(weight * 10 ** power),
     });
   }
 
@@ -196,10 +221,13 @@ export function inlineMassFindings(product: Product, parent?: Product): InlineMa
         rule: 'unit_slip_siblings',
         severity: 'warning',
         field: 'weight',
-        message: `${fmt(weight)} is about ${10 ** Math.abs(power)} times ${power > 0 ? 'more' : 'less'} than the other parts called ${product.name} (${fmt(reference)}). A decimal or unit slip?`,
-        suggestedG: Math.round((weight / 10 ** power) * 1e6) / 1e6,
+        message: `${formatMassGrams(weight)} is about ${10 ** Math.abs(power)} times ${power > 0 ? 'more' : 'less'} than the other parts called ${product.name} (${formatMassGrams(reference)}). A decimal or unit slip?`,
+        suggestedG: positiveSuggestion(weight / 10 ** power),
       });
     }
+  }
+  if (ownPartial && !findings.includes(PARTIAL_TOTAL_NOTICE)) {
+    findings.push(PARTIAL_TOTAL_NOTICE);
   }
   return findings;
 }

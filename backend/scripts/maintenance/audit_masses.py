@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from app.api.data_collection.mass_checks import MassCheckRead, MassSeverity, check_product_masses
+from app.api.data_collection.mass_checks import MassCheckRead, MassRule, MassSeverity, check_product_masses
+from app.api.data_collection.presentation.csv_export import csv_safe
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -39,7 +40,6 @@ CSV_COLUMNS = (
     "suggested_g",
     "message",
 )
-DATA_QUALITY = "data_quality"
 FILLER_KG_IN_GRAMS = 42_000
 # Base products read per query batch in --database mode; each batch loads its trees level by level.
 DATABASE_BATCH = 50
@@ -68,10 +68,10 @@ def write_csv(results: Sequence[tuple[dict[str, Any], MassCheckRead]], path: Pat
         writer.writeheader()
         for product, result in results:
             for finding in result.findings:
-                writer.writerow(
-                    {"product_id": product.get("id"), "product_name": product.get("name")}
-                    | finding.model_dump(mode="json", include=set(CSV_COLUMNS))
+                row = {"product_id": product.get("id"), "product_name": product.get("name")} | finding.model_dump(
+                    mode="json", include=set(CSV_COLUMNS)
                 )
+                writer.writerow({key: csv_safe(value) for key, value in row.items()})
                 rows += 1
     return rows
 
@@ -88,10 +88,9 @@ def render_report(results: Sequence[tuple[dict[str, Any], MassCheckRead]], sourc
     for product, result in results:
         for finding in result.findings:
             by_rule[finding.category, finding.rule.value, finding.severity.value] += 1
-            if finding.category == DATA_QUALITY:
+            if finding.rule is MassRule.FILLER_BOM_ROW:
                 filler_units["kg" if finding.recorded_g == FILLER_KG_IN_GRAMS else "g"] += 1
-            else:
-                products_by_severity[finding.severity.value].add(int(product["id"]))
+            products_by_severity[finding.severity.value].add(int(product["id"]))
     lines = [
         "# Mass audit",
         "",
@@ -104,12 +103,10 @@ def render_report(results: Sequence[tuple[dict[str, Any], MassCheckRead]], sourc
     ]
     for severity in MassSeverity:
         ids = sorted(products_by_severity[severity.value])
-        lines.append(
-            f"- Products with {severity.value} findings (filler rows aside): {len(ids)}: {', '.join(map(str, ids))}"
-        )
+        lines.append(f"- Products with {severity.value} findings: {len(ids)}: {', '.join(map(str, ids))}")
     if filler_units:
         units = ", ".join(f"{n} in {unit}" for unit, n in sorted(filler_units.items()))
-        lines.append(f"- Filler bill-of-materials rows (42 of material 1): {sum(filler_units.values())} ({units})")
+        lines.append(f"- Possible stand-ins (42 g or kg of material 1): {sum(filler_units.values())} ({units})")
     errors = [
         (product.get("id"), finding)
         for product, result in results

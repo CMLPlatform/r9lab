@@ -26,9 +26,9 @@ const respond = (check: ApiMassCheck) =>
   server.use(http.get(`${API_URL}/products/10/mass-check`, () => HttpResponse.json(check)));
 
 // The severity leads the line, so the finding's message is matched as its tail.
-const FINDING_LINES = /^(Impossible|Check|Note).*: Base:/;
+const FINDING_LINES = /^(Impossible|Check|Note).*: Base #/;
 const UNCHECKED_READING = /Unchecked reading/;
-const IMPOSSIBLE_LINE = /^Impossible: Base: 1,200 g is more than its parent/;
+const IMPOSSIBLE_LINE = /^Impossible: Base #12. 1,200 g is more than its parent/;
 
 describe('MassCheckSummary', () => {
   it('gives the recorded mass, the parts sum and the gap, then the failing checks', async () => {
@@ -46,10 +46,10 @@ describe('MassCheckSummary', () => {
     await renderWithProviders(<MassCheckSummary productId={10} />);
 
     expect(
-      await screen.findByText('Recorded 500 g; parts add up to 481 g, 19 g not accounted for.'),
+      await screen.findByText('Recorded 500 g. Parts total 481 g, 19 g not accounted for.'),
     ).toBeOnTheScreen();
     expect(screen.getByText(IMPOSSIBLE_LINE)).toBeOnTheScreen();
-    expect(screen.getByText('1 note from the check.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Show 1 note' })).toBeOnTheScreen();
   });
 
   it('puts unchecked errors first and lets readers reveal and collapse the full list', async () => {
@@ -70,7 +70,7 @@ describe('MassCheckSummary', () => {
     });
     await renderWithProviders(<MassCheckSummary productId={10} />);
 
-    const show = await screen.findByRole('button', { name: 'Show all 9 findings' });
+    const show = await screen.findByRole('button', { name: 'Show 3 more findings' });
     expect(screen.getAllByText(FINDING_LINES)[0]).toHaveTextContent(UNCHECKED_READING);
     expect(screen.getAllByText(FINDING_LINES)).toHaveLength(6);
     expect(screen.queryByText('Recorded note', { exact: false })).toBeNull();
@@ -95,7 +95,7 @@ describe('MassCheckSummary', () => {
     await renderWithProviders(<MassCheckSummary productId={10} />);
 
     expect(
-      await screen.findByText('Recorded 500 g. No part weights were recorded.'),
+      await screen.findByText('Recorded 500 g. Partial parts total 0 g. 2 parts have no weight.'),
     ).toBeOnTheScreen();
     expect(screen.queryByText('No issues found in the weights checked.')).toBeNull();
   });
@@ -112,10 +112,66 @@ describe('MassCheckSummary', () => {
     await renderWithProviders(<MassCheckSummary productId={10} />);
 
     expect(
+      await screen.findByText('Recorded 500 g. Partial parts total 120 g. 1 part has no weight.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText('No issues found in the weights checked.')).toBeNull();
+  });
+
+  it('reports an excess that is already measurable from only part of the tree', async () => {
+    respond({
+      product_id: 10,
+      recorded_g: 50,
+      parts_g: 60,
+      parts_missing: 2,
+      gap_g: -10,
+      findings: [],
+    });
+    await renderWithProviders(<MassCheckSummary productId={10} />);
+    expect(
       await screen.findByText(
-        'Recorded 500 g. Weighed parts add up to 120 g. 1 part has no weight.',
+        'Recorded 50 g. Partial parts total 60 g, already 10 g more than recorded. 2 parts have no weight.',
       ),
     ).toBeOnTheScreen();
+  });
+
+  it.each([0, 45])(
+    'shows the %i g partial subtotal when the product has no weight for comparison',
+    async (subtotal) => {
+      respond({
+        product_id: 10,
+        recorded_g: null,
+        parts_g: subtotal,
+        parts_missing: 2,
+        gap_g: null,
+        findings: [],
+      });
+      await renderWithProviders(<MassCheckSummary productId={10} />);
+      expect(
+        await screen.findByText(
+          `No product weight recorded. Partial parts total ${subtotal} g. 2 parts have no weight.`,
+        ),
+      ).toBeOnTheScreen();
+      expect(screen.queryByText('No issues found in the weights checked.')).toBeNull();
+    },
+  );
+
+  it('identifies namesake components by their record numbers and leaves the current record in place', async () => {
+    respond({
+      product_id: 10,
+      recorded_g: 50,
+      parts_g: 60,
+      parts_missing: 0,
+      gap_g: -10,
+      findings: [
+        finding({ node_id: 10, node_name: 'Desk fan', message: 'Check the total.' }),
+        finding({ node_id: 12, node_name: 'Base' }),
+        finding({ node_id: 13, node_name: 'Base' }),
+      ],
+    });
+    await renderWithProviders(<MassCheckSummary productId={10} />);
+    expect(await screen.findByLabelText('Base, component 12')).toHaveTextContent('Base #12');
+    expect(screen.getByLabelText('Base, component 13')).toHaveTextContent('Base #13');
+    expect(screen.queryByLabelText('Desk fan, component 10')).toBeNull();
   });
 
   it('reports an offline pause and checks the weights after reconnecting', async () => {

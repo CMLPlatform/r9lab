@@ -5,6 +5,7 @@ import io
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin
 
+from app.api.data_collection.presentation.csv_export import csv_safe
 from app.api.data_collection.presentation.product_reads import to_read_model
 from app.api.data_collection.schemas import (
     ComponentExportRead,
@@ -45,17 +46,6 @@ CSV_COLUMNS: tuple[str, ...] = (
     "updated_at",
     "image_urls",
 )
-
-
-# Leading characters a spreadsheet reads as a formula (OWASP ASVS 5.0 V1.2.10, CSV injection).
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-
-
-def _csv_safe(value: object) -> object:
-    """Prefix user text a spreadsheet would evaluate with a quote so it stays text."""
-    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
-        return f"'{value}"
-    return value
 
 
 def _components(
@@ -112,7 +102,7 @@ def render_products_csv(products: Sequence[ProductExportRead]) -> str:
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
     writer.writeheader()
     for product in products:
-        writer.writerows({key: _csv_safe(value) for key, value in row.items()} for row in _csv_rows(product))
+        writer.writerows({key: csv_safe(value) for key, value in row.items()} for row in _csv_rows(product))
     return buffer.getvalue()
 
 

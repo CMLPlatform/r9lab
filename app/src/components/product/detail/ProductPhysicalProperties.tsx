@@ -1,15 +1,19 @@
-import { lazy, Suspense, useCallback } from 'react';
+import { lazy, Suspense, useCallback, useContext, useId } from 'react';
 import { View } from 'react-native';
 import { AppText } from '@/components/base/AppText';
 import { DocsLink } from '@/components/base/DocsLink';
 import { Separator } from '@/components/base/ui/separator';
 import LocalizedFloatInput from '@/components/product/LocalizedFloatInput';
 import { DATA_COLLECTION_DOCS_PATH } from '@/config';
-import type { InlineMassFinding } from '@/features/products/massCheck';
+import {
+  MeasurementDraftChangeContext,
+  WeightDraftFlushContext,
+} from '@/features/products/amountDraftFlush';
 import { productSchema } from '@/services/api/validation/productSchema';
 import type { PhysicalProperties, Product } from '@/types/Product';
 import { heading } from '@/utils/a11y';
 import { MassCheckNotice } from './MassCheckNotice';
+import { type MassFieldFeedback, massFieldAccessibility } from './massFieldFeedback';
 
 // NOTE: lazy so the SVG cube loads with the measurements, not on every route's first load.
 const Cube = lazy(() => import('@/components/product/SVGCube'));
@@ -19,9 +23,7 @@ interface Props {
   editMode: boolean;
   /** Takes one changed dimension; the form owner merges it into the live value. */
   onChangePhysicalProperties?: (patch: Partial<PhysicalProperties>) => void;
-  /** Mass checks on the weight (and amount) being edited, shown under the weight. */
-  massFindings?: InlineMassFinding[];
-  onConfirmWeight?: (confirmed: boolean) => void;
+  weightFeedback?: MassFieldFeedback;
 }
 
 const unitMap = {
@@ -61,8 +63,7 @@ export default function ProductPhysicalProperties({
   product,
   editMode,
   onChangePhysicalProperties,
-  massFindings = [],
-  onConfirmWeight,
+  weightFeedback,
 }: Props) {
   const onChangeProperty = useCallback(
     (key: keyof PhysicalProperties, value: number | undefined) => {
@@ -71,6 +72,7 @@ export default function ProductPhysicalProperties({
     [onChangePhysicalProperties],
   );
 
+  const noticeId = useId();
   const { width, height, depth } = product.physicalProperties;
   // An empty box is not a drawing worth making.
   const hasDimensions = Boolean(width || height || depth);
@@ -107,13 +109,14 @@ export default function ProductPhysicalProperties({
             product={product}
             editMode={editMode}
             onChangeProperty={onChangeProperty}
+            feedbackProps={
+              prop === 'weight' && editMode
+                ? massFieldAccessibility(noticeId, weightFeedback)
+                : undefined
+            }
           />
-          {prop === 'weight' && editMode ? (
-            <MassCheckNotice
-              findings={massFindings}
-              confirmed={product.weightConfirmed === true}
-              onConfirm={onConfirmWeight}
-            />
+          {prop === 'weight' && editMode && weightFeedback ? (
+            <MassCheckNotice descriptionId={noticeId} {...weightFeedback} />
           ) : null}
         </View>
       ))}
@@ -137,10 +140,12 @@ function PhysicalPropertyRow({
   product,
   editMode,
   onChangeProperty,
+  feedbackProps,
 }: {
   propKey: keyof PhysicalProperties;
   product: Product;
   editMode: boolean;
+  feedbackProps?: ReturnType<typeof massFieldAccessibility>;
   onChangeProperty: (key: keyof PhysicalProperties, value: number | undefined) => void;
 }) {
   const handleChange = useCallback(
@@ -148,6 +153,12 @@ function PhysicalPropertyRow({
     [onChangeProperty, propKey],
   );
 
+  const notifyDraft = useContext(MeasurementDraftChangeContext);
+  const weightFlushRef = useContext(WeightDraftFlushContext);
+  const onWeightDraft = useCallback(
+    (dirty: boolean) => notifyDraft('weight', dirty),
+    [notifyDraft],
+  );
   const value = product.physicalProperties[propKey];
 
   return (
@@ -159,7 +170,10 @@ function PhysicalPropertyRow({
         unit={unitMap[propKey]}
         editable={editMode}
         onChange={handleChange}
+        onDraftChange={propKey === 'weight' ? onWeightDraft : undefined}
+        draftFlushRef={editMode && propKey === 'weight' ? weightFlushRef : undefined}
         min={0}
+        feedbackProps={feedbackProps}
         error={editMode ? propertyError(propKey, value) : undefined}
       />
     </View>

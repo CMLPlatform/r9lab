@@ -39,15 +39,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Weight checks during data collection. While a weight is typed, the app checks it against the
-  parent record, the record's own parts and same-named siblings. A part heavier than its parent,
-  or parts adding up to over 1.25 times the parent, stop the save until the value changes or
-  **This weight is right** is turned on; smaller gaps and likely 10x, 100x or 1,000x slips only
-  ask. Stored weights never block a save. `GET /v1/products/{id}/mass-check` returns the checks
-  for a whole product tree, and the product page shows them as a Mass check summary. A new
-  `weight_confirmed` field on products and components records the confirmation; changing the
-  weight or amount clears it. `python -m scripts.maintenance.audit_masses` writes the same checks
-  for an export or the database as a CSV and a Markdown report.
+- Check weights and amounts against the recorded parts as you edit, and review the whole product
+  tree in the **Mass check** summary. The same findings are available at
+  `GET /v1/products/{id}/mass-check` and through `python -m scripts.maintenance.audit_masses`.
+  [Weight checks guide](https://docs.r9lab.io/user-guides/data-collection/#weight-checks)
 - The app links the accessibility statement from its sign-in and sign-up screens, and Terms,
   Privacy policy and the accessibility statement from Account, under About.
   ([#506](https://github.com/CMLPlatform/r9lab/issues/506))

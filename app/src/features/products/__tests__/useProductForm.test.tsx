@@ -43,6 +43,9 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 
 jest.mock('@/features/products/queries', () => ({
+  ...jest.requireActual<typeof import('@/features/products/queries')>(
+    '@/features/products/queries',
+  ),
   QUEUED_OFFLINE_LABEL: 'Queued. Sends when online',
   useSaveProductMutation: jest.fn(),
   useDeleteProductMutation: jest.fn(),
@@ -286,7 +289,7 @@ describe('useProductForm', () => {
       expect(result.current.product.amountInParent).toBe(4);
       expect(result.current.product.weightConfirmed).toBe(false);
       expect(result.current.validationResult.error).toContain('Check the amount or the weight');
-      expect(result.current.validationResult.firstErrorSection).toBe('properties');
+      expect(result.current.validationResult.firstErrorSection).toBe('overview');
 
       result.current.amountFlushRef.current = () => 3;
       await act(async () => {

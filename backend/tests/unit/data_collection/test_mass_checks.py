@@ -215,12 +215,22 @@ def test_a_material_line_in_the_description_counts_as_a_material(description: st
     assert [f.rule for f in check_product_masses(tree).findings] == []
 
 
-def test_a_filler_row_is_not_a_material() -> None:
-    """A leaf whose only bill-of-materials row is the 42 g filler still has no material."""
-    filler = [{"material_id": 1, "quantity": 42.0, "unit": "kg"}]
+@pytest.mark.parametrize("unit", ["g", "kg"])
+def test_a_possible_stand_in_still_counts_as_material(unit: str) -> None:
+    """The recorded amount alone cannot identify how a bill-of-materials row was entered."""
+    filler = [{"material_id": 1, "quantity": 42.0, "unit": unit}]
     tree = node(1, "Otter fan", 20, part(2, "Shell", 20, product_type_id=None, bill_of_materials=filler))
     rules = {f.rule for f in check_product_masses(tree).findings}
-    assert rules == {MassRule.FILLER_BOM_ROW, MassRule.LEAF_WITHOUT_MATERIAL}
+    assert rules == {MassRule.FILLER_BOM_ROW}
+
+
+def test_invalid_weight_does_not_hide_possible_stand_in() -> None:
+    """The bill of materials can be checked even when the recorded weight is invalid."""
+    tree = node(1, "Otter fan", -2, bill_of_materials=[{"material_id": 1, "quantity": 42.0, "unit": "g"}])
+    assert {f.rule for f in check_product_masses(tree).findings} == {
+        MassRule.WEIGHT_NOT_POSITIVE,
+        MassRule.FILLER_BOM_ROW,
+    }
 
 
 def test_a_non_mass_material_row_is_not_the_known_stand_in() -> None:
@@ -260,15 +270,40 @@ def test_part_without_weight_counts_through_its_own_parts() -> None:
     assert (result.parts_g, result.parts_missing) == (40, 1)
 
 
-def test_confirmed_weight_is_marked_but_still_reported() -> None:
-    """A contributor's confirmation travels with the finding; it does not hide an impossible weight."""
-    tree = node(1, "Lobster click mouse", 60, part(2, "Bottom shell", 204, weight_confirmed=True))
-    finding = next(f for f in check_product_masses(tree).findings if f.node_id == 2)
-    assert (finding.rule, finding.confirmed) == (MassRule.COMPONENT_HEAVIER_THAN_PARENT, True)
+@pytest.mark.parametrize(
+    ("weight", "amount", "rule"),
+    [
+        (204, 1, MassRule.COMPONENT_HEAVIER_THAN_PARENT),
+        (40, 2, MassRule.AMOUNT_EXCEEDS_PARENT),
+        (0, 1, MassRule.WEIGHT_ZERO),
+    ],
+)
+def test_confirmed_measurement_is_marked_but_still_reported(weight: float, amount: int, rule: MassRule) -> None:
+    """The report keeps the direct finding and records which measurements the contributor checked."""
+    child = part(2, "Bottom shell", weight, amount=amount, weight_confirmed=True)
+    tree = node(1, "Lobster click mouse", 60, child)
+    assert [(f.rule, f.confirmed) for f in check_product_masses(tree).findings if f.node_id == 2] == [(rule, True)]
+
+
+def test_new_parts_total_and_missing_material_stay_unconfirmed() -> None:
+    """Confirming the parent weight covers neither missing material nor a change in its parts."""
+    leaf = part(2, "Shell", 50, product_type_id=None, weight_confirmed=True)
+    tree = node(1, "Otter fan", 100, leaf, part(3, "Motor", 50), weight_confirmed=True)
+    assert [(f.rule, f.confirmed) for f in check_product_masses(tree).findings] == [
+        (MassRule.LEAF_WITHOUT_MATERIAL, False),
+    ]
+
+    tree["components"][1]["weight_g"] = 90
+
+    assert {(f.rule, f.confirmed) for f in check_product_masses(tree).findings} == {
+        (MassRule.LEAF_WITHOUT_MATERIAL, False),
+        (MassRule.PARTS_EXCEED_PARENT, False),
+        (MassRule.LEAF_SUM_MISMATCH, False),
+    }
 
 
 def test_filler_rows_are_a_data_quality_class() -> None:
-    """Filler rows are tagged apart from mass findings, so analyses can drop them as a class."""
+    """The audit flags possible stand-ins for review."""
     findings = check_product_masses(FILLER_ROWS).findings
     assert [(f.category, f.severity) for f in findings] == [("data_quality", MassSeverity.INFO)] * 2
 
@@ -508,13 +543,12 @@ def test_record_findings_explain_how_to_fill_missing_data() -> None:
 
 @pytest.mark.parametrize(("unit", "display", "recorded"), [("g", "g", 42), (Unit.KILOGRAM, "kg", 42000)])
 def test_stand_in_finding_shows_grams_and_original_unit(unit: str | Unit, display: str, recorded: float) -> None:
-    """Show the same stand-in whether its unit came from JSON or the API enum."""
+    """Show the recorded unit and why the contributor should check the entry."""
     tree = node(1, "Otter fan", 500, bill_of_materials=[{"material_id": 1, "quantity": 42.0, "unit": unit}])
     [finding] = check_product_masses(tree).findings
     assert finding.recorded_g == recorded
     assert finding.message == (
-        f"Bill of materials row of 42 {display} of material 1: a stand-in, not a "
-        "measurement. It is not counted as mass."
+        f"The 42 {display} entry for material 1 may be a stand-in. Check it against the original measurement."
     )
 
 
@@ -642,6 +676,21 @@ def test_sibling_slip_needs_two_agreeing_references_and_a_power_of_ten(
         assert finding.recorded_g == weight
         assert finding.suggested_g == pytest.approx(suggested, rel=1e-9, abs=1e-12)
         assert direction in finding.message
+
+
+def test_a_sub_microgram_sibling_suggestion_does_not_round_to_zero() -> None:
+    """Preserve positive decimal-slip suggestions below the display precision."""
+    tree = node(
+        1,
+        "Otter fan",
+        1000,
+        part(2, "Clip 1", 1e-8),
+        part(3, "Clip 2", 1e-8),
+        part(4, "Clip 3", 1e-7),
+    )
+    finding = next(f for f in check_product_masses(tree).findings if f.rule is MassRule.UNIT_SLIP_SIBLINGS)
+    # The correction is a division by ten. Preserve positive precision at this scale.
+    assert finding.suggested_g == pytest.approx(1e-8, rel=1e-12, abs=0)
 
 
 @pytest.mark.parametrize(

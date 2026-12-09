@@ -2,8 +2,16 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { useRouter } from 'expo-router';
 import ProductTags from '@/components/product/detail/ProductTags';
-import { AmountDraftFlushContext } from '@/features/products/amountDraftFlush';
-import { baseProduct as _base, queryAllHostsByType, renderWithProviders } from '@/test-utils/index';
+import {
+  AmountDraftFlushContext,
+  MeasurementDraftChangeContext,
+} from '@/features/products/amountDraftFlush';
+import {
+  baseProduct as _base,
+  queryAllHostsByProps,
+  queryAllHostsByType,
+  renderWithProviders,
+} from '@/test-utils/index';
 import type { Product } from '@/types/Product';
 
 const BRAND_PATTERN = /CircularTech/;
@@ -32,6 +40,55 @@ describe('ProductTags', () => {
       back: jest.fn(),
       setParams: jest.fn(),
     });
+  });
+
+  it('associates the amount comparison with the editable amount and offers the override beside it', async () => {
+    const message = 'Four of these parts weigh more than the product.';
+    await renderWithProviders(
+      <ProductTags
+        product={baseProduct}
+        isComponent
+        amountFeedback={{
+          findings: [
+            { rule: 'amount_exceeds_parent', field: 'amountInParent', severity: 'error', message },
+          ],
+          blocked: true,
+          confirmed: false,
+          confirmLabel: 'I checked the weight and amount',
+          onConfirm: jest.fn(),
+        }}
+      />,
+      { withDialog: true },
+    );
+    const input = screen.getByLabelText('Amount');
+    expect(input.props['aria-invalid']).toBe(true);
+    expect(
+      queryAllHostsByProps({ nativeID: input.props.accessibilityDescribedBy })[0],
+    ).toHaveTextContent(`Check the amount. ${message}`);
+    expect(
+      screen.getByRole('switch', { name: 'I checked the weight and amount' }),
+    ).toBeOnTheScreen();
+  });
+
+  it('tracks a typed amount through correction and blur', async () => {
+    const changed = jest.fn();
+    await renderWithProviders(
+      <MeasurementDraftChangeContext.Provider value={changed}>
+        <ProductTags product={baseProduct} isComponent />
+      </MeasurementDraftChangeContext.Provider>,
+      { withDialog: true },
+    );
+    const amount = screen.getByLabelText('Amount');
+    await fireEvent.changeText(amount, '2');
+    await fireEvent.changeText(amount, '21');
+    await fireEvent.changeText(amount, '1');
+    await fireEvent(amount, 'blur');
+    expect(changed.mock.calls).toEqual([
+      ['amountInParent', true],
+      ['amountInParent', true],
+      ['amountInParent', false],
+      ['amountInParent', false],
+    ]);
   });
 
   it('renders brand and model chip values', async () => {

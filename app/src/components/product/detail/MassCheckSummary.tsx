@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { AppText } from '@/components/base/AppText';
@@ -10,7 +11,8 @@ import { useAppTheme } from '@/theme/appThemeContext';
 import type { ApiMassCheck, ApiMassFinding } from '@/types/api';
 import { heading } from '@/utils/a11y';
 
-const grams = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+import { formatMassGrams } from '@/utils/weight';
+
 // Start with a short list so the most urgent findings stay visible.
 const SHOWN_FINDINGS = 6;
 
@@ -21,22 +23,27 @@ const SEVERITY_LABEL: Record<ApiMassFinding['severity'], string> = {
 };
 
 function summaryLine(check: ApiMassCheck): string {
-  if (check.recorded_g == null) return 'No recorded weight to check the parts against.';
-  const recorded = `Recorded ${grams.format(check.recorded_g)} g`;
+  const recorded =
+    check.recorded_g == null
+      ? 'No product weight recorded'
+      : `Recorded ${formatMassGrams(check.recorded_g)}`;
   if (check.parts_g == null) return `${recorded}. No parts total is available.`;
   if (check.parts_missing > 0) {
-    if (check.parts_g === 0) return `${recorded}. No part weights were recorded.`;
     const missing = `${check.parts_missing} ${check.parts_missing === 1 ? 'part has' : 'parts have'} no weight`;
-    return `${recorded}. Weighed parts add up to ${grams.format(check.parts_g)} g. ${missing}.`;
+    const over =
+      check.gap_g != null && check.gap_g < 0
+        ? `, already ${formatMassGrams(-check.gap_g)} more than recorded`
+        : '';
+    return `${recorded}. Partial parts total ${formatMassGrams(check.parts_g)}${over}. ${missing}.`;
   }
-  const parts = `parts add up to ${grams.format(check.parts_g)} g`;
+  const parts = `Parts total ${formatMassGrams(check.parts_g)}`;
   const gap =
     check.gap_g == null || check.gap_g === 0
       ? ''
       : check.gap_g > 0
-        ? `, ${grams.format(check.gap_g)} g not accounted for`
-        : `, ${grams.format(-check.gap_g)} g more than recorded`;
-  return `${recorded}; ${parts}${gap}.`;
+        ? `, ${formatMassGrams(check.gap_g)} not accounted for`
+        : `, ${formatMassGrams(-check.gap_g)} more than recorded`;
+  return `${recorded}. ${parts}${gap}.`;
 }
 
 /** Recorded and component weights, with an expandable list of findings for the whole tree. */
@@ -76,8 +83,10 @@ function MassCheckResults({ check }: { check: ApiMassCheck }) {
   const ordered = [...check.findings].sort((a, b) => findingPriority(a) - findingPriority(b));
   const actionable = ordered.filter((finding) => finding.severity !== 'info');
   const listed = expanded ? ordered : actionable.slice(0, SHOWN_FINDINGS);
-  const notes = ordered.length - actionable.length;
-  const canCompare = (check.recorded_g ?? 0) > 0 && (check.parts_g ?? 0) > 0;
+  const hidden = ordered.length - Math.min(actionable.length, SHOWN_FINDINGS);
+  const hiddenKind = actionable.length > SHOWN_FINDINGS ? 'more finding' : 'note';
+  const canCompare =
+    (check.recorded_g ?? 0) > 0 && (check.parts_g ?? 0) > 0 && check.parts_missing === 0;
   return (
     <>
       <AppText variant="caption">{summaryLine(check)}</AppText>
@@ -86,17 +95,12 @@ function MassCheckResults({ check }: { check: ApiMassCheck }) {
           No issues found in the weights checked.
         </AppText>
       ) : null}
-      {!expanded && notes > 0 ? (
-        <AppText variant="caption" className="text-muted-foreground">
-          {notes} {notes === 1 ? 'note' : 'notes'} from the check.
-        </AppText>
-      ) : null}
-      {ordered.length > Math.min(actionable.length, SHOWN_FINDINGS) ? (
+      {hidden > 0 ? (
         <DisclosureRow
           label={
             expanded
               ? 'Show fewer findings'
-              : `Show all ${ordered.length} ${ordered.length === 1 ? 'finding' : 'findings'}`
+              : `Show ${hidden} ${hiddenKind}${hidden === 1 ? '' : 's'}`
           }
           expanded={expanded}
           onPress={toggle}
@@ -125,9 +129,30 @@ function MassCheckResults({ check }: { check: ApiMassCheck }) {
               <AppText variant="caption" className="flex-1">
                 <AppText variant="caption" className="font-semibold">
                   {SEVERITY_LABEL[finding.severity]}
-                  {finding.confirmed ? ' (marked as checked)' : ''}:{' '}
+                  {finding.confirmed
+                    ? finding.rule === 'amount_exceeds_parent'
+                      ? ' (weight and amount checked)'
+                      : ' (weight checked)'
+                    : ''}
+                  :{' '}
                 </AppText>
-                {finding.node_name ? `${finding.node_name}: ` : ''}
+                {finding.node_id != null && finding.node_id !== check.product_id ? (
+                  <Link
+                    href={{ pathname: '/components/[id]', params: { id: finding.node_id } }}
+                    asChild
+                  >
+                    <AppText
+                      variant="caption"
+                      className="text-primary underline"
+                      accessibilityLabel={`${finding.node_name || 'Component'}, component ${finding.node_id}`}
+                    >
+                      {finding.node_name || 'Component'} #{finding.node_id}
+                    </AppText>
+                  </Link>
+                ) : (
+                  finding.node_name || 'This record'
+                )}
+                {'. '}
                 {finding.message}
               </AppText>
             </View>

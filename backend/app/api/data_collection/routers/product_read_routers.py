@@ -332,9 +332,9 @@ async def get_product_mass_check(session: AsyncSessionDep, product_id: PositiveI
 
     Returns the recorded weight, the first-level parts sum and the gap between them, and one
     finding per failed check: a part heavier than its parent, parts that add up to more or much
-    less than their parent, a likely decimal or unit slip, an impossible density, and known
-    filler rows in bills of materials. Nothing here blocks a save; the app asks for a
-    confirmation on errors.
+    less than their parent, a likely decimal or unit slip, an impossible density, and possible
+    stand-ins in bills of materials. The app asks for confirmation before saving a changed
+    weight or amount that triggers an error.
     """
     statement = apply_product_detail_loaders(
         select(Product).where(Product.id == product_id, Product.parent_id.is_(None)),

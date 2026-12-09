@@ -28,10 +28,9 @@ describe('totalMaterialMassG', () => {
     expect(totalMaterialMassG([])).toBeUndefined();
   });
 
-  it('treats the 42-of-material-1 stand-in row as no mass, in g or kg', () => {
-    expect(totalMaterialMassG([row(42, 'g', 1)])).toBeUndefined();
-    expect(totalMaterialMassG([row(200, 'g', 2), row(42, 'kg', 1)])).toBeUndefined();
-    expect(totalMaterialMassG([row(42, 'g', 2)])).toBe(42);
+  it('counts recorded masses even when the amount resembles a historical stand-in', () => {
+    expect(totalMaterialMassG([row(42, 'g', 1)])).toBe(42);
+    expect(totalMaterialMassG([row(200, 'g', 2), row(42, 'kg', 1)])).toBe(42_200);
   });
 });
 

@@ -965,9 +965,9 @@ export interface paths {
      *
      *     Returns the recorded weight, the first-level parts sum and the gap between them, and one
      *     finding per failed check: a part heavier than its parent, parts that add up to more or much
-     *     less than their parent, a likely decimal or unit slip, an impossible density, and known
-     *     filler rows in bills of materials. Nothing here blocks a save; the app asks for a
-     *     confirmation on errors.
+     *     less than their parent, a likely decimal or unit slip, an impossible density, and possible
+     *     stand-ins in bills of materials. The app asks for confirmation before saving a changed
+     *     weight or amount that triggers an error.
      */
     get: operations['get_product_mass_check_v1_products__product_id__mass_check_get'];
     put?: never;
@@ -4378,12 +4378,12 @@ export interface components {
       recorded_g: number | null;
       /**
        * Parts G
-       * @description First-level components, weight times amount; null without components.
+       * @description Total component weight in grams, counting the amount at each level. An unweighed component contributes the total of its own parts. Null when the product has no components.
        */
       parts_g: number | null;
       /**
        * Parts Missing
-       * @description First-level components with no weight anywhere in their subtree.
+       * @description Number of unweighed leaf components reached while adding up the parts.
        */
       parts_missing: number;
       /**
@@ -4403,7 +4403,7 @@ export interface components {
       severity: components['schemas']['MassSeverity'];
       /**
        * Category
-       * @description 'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for rows to ignore.
+       * @description 'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for possible stand-ins.
        */
       category: string;
       /**
@@ -4432,7 +4432,7 @@ export interface components {
       suggested_g?: number | null;
       /**
        * Confirmed
-       * @description The contributor marked this weight as checked and right.
+       * @description True for a finding about a recorded weight or amount that the contributor checked.
        * @default false
        */
       confirmed: boolean;

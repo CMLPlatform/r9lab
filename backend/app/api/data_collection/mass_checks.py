@@ -47,7 +47,7 @@ MAX_PLAUSIBLE_WEIGHT_G = 1_000_000.0
 MAX_DENSITY_G_CM3 = 19.3
 MIN_DENSITY_G_CM3 = 0.01
 MIN_DENSITY_CHECK_WEIGHT_G = 1.0
-# A development-era bug filled bills of materials with 42 (g or kg) of material 1, aluminium.
+# This quantity of material 1 may be a historical stand-in.
 FILLER_MATERIAL_ID = 1
 FILLER_QUANTITY = 42.0
 GRAMS_PER_UNIT = {"g": 1, "kg": 1000}
@@ -55,7 +55,7 @@ GRAMS_PER_UNIT = {"g": 1, "kg": 1000}
 PLACEHOLDER_NAME = re.compile(
     r"^(?:(?:new\s+)?(?:component|part|product|item|untitled)(?:\s*\d+)?|test\w*|asdf\w*|x+|tbd|todo|unknown|\W*)$"
 )
-# A leaf's material: a description tag ("Material: ABS", "Keyword: Battery"), its type, or a real bill-of-materials row.
+# A leaf's material: a description tag ("Material: ABS", "Keyword: Battery"), its type, or a bill-of-materials row.
 MATERIAL_TAG = re.compile(r"^\s*(?:material|keyword)\s*:", re.IGNORECASE | re.MULTILINE)
 
 
@@ -89,7 +89,6 @@ class MassRule(StrEnum):
     DUPLICATE_SIBLING_NAMES = "duplicate_sibling_names"
 
 
-# Findings about the record rather than its masses, and the filler class to drop.
 _RULE_CATEGORY = {
     MassRule.FILLER_BOM_ROW: "data_quality",
     MassRule.LEAF_WITHOUT_WEIGHT: "record",
@@ -99,13 +98,24 @@ _RULE_CATEGORY = {
 }
 
 
+# Confirmation records the weight and amount the contributor checked on this node.
+_CHECKED_MEASUREMENT_RULES = {
+    MassRule.WEIGHT_NOT_POSITIVE,
+    MassRule.WEIGHT_ZERO,
+    MassRule.WEIGHT_TOO_SMALL,
+    MassRule.WEIGHT_TOO_LARGE,
+    MassRule.COMPONENT_HEAVIER_THAN_PARENT,
+    MassRule.AMOUNT_EXCEEDS_PARENT,
+}
+
+
 class MassFinding(BaseModel):
     """One check that failed on one product or component."""
 
     rule: MassRule
     severity: MassSeverity
     category: str = Field(
-        description="'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for rows to ignore."
+        description="'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for possible stand-ins."
     )
     node_id: int | None = Field(description="The product or component the finding is about.")
     node_name: str
@@ -115,7 +125,9 @@ class MassFinding(BaseModel):
     suggested_g: float | None = Field(
         default=None, description="A weight that would make the parent add up, when a decimal slip would explain it."
     )
-    confirmed: bool = Field(default=False, description="The contributor marked this weight as checked and right.")
+    confirmed: bool = Field(
+        default=False, description="True for a finding about a recorded weight or amount that the contributor checked."
+    )
 
 
 class MassCheckRead(BaseModel):
@@ -123,8 +135,11 @@ class MassCheckRead(BaseModel):
 
     product_id: int | None
     recorded_g: float | None = Field(description="The product's own recorded weight.")
-    parts_g: float | None = Field(description="First-level components, weight times amount; null without components.")
-    parts_missing: int = Field(description="First-level components with no weight anywhere in their subtree.")
+    parts_g: float | None = Field(
+        description="Total component weight in grams, counting the amount at each level. An unweighed component "
+        "contributes the total of its own parts. Null when the product has no components."
+    )
+    parts_missing: int = Field(description="Number of unweighed leaf components reached while adding up the parts.")
     gap_g: float | None = Field(description="Recorded weight minus parts; negative when the parts weigh more.")
     findings: list[MassFinding]
 
@@ -200,6 +215,10 @@ def _slip_power(ratio: float) -> int | None:
     return None
 
 
+def _suggested_weight(weight: float) -> float | None:
+    return (round(weight, 6) or weight) if weight > 0 else None
+
+
 def _decimal_slip(node: Node, parent_weight: float, total: float) -> tuple[Node, float] | None:
     """The one part whose weight divided by 10, 100 or 1,000 makes the parts match the parent, if only one does.
 
@@ -215,8 +234,9 @@ def _decimal_slip(node: Node, parent_weight: float, total: float) -> tuple[Node,
         for power in SLIP_POWERS:
             fixed = weight / 10**power
             ratio = (total - (weight - fixed) * _amount(child)) / parent_weight
-            if low <= ratio <= high:
-                fits.append((abs(ratio - 1), weight > parent_weight, child, round(fixed, 6)))
+            suggestion = _suggested_weight(fixed)
+            if suggestion is not None and low <= ratio <= high:
+                fits.append((abs(ratio - 1), weight > parent_weight, child, suggestion))
     candidates = [fit for fit in fits if fit[1]] or fits
     if len({id(fit[2]) for fit in candidates}) != 1:
         return None
@@ -229,7 +249,7 @@ def _unit(row: Mapping[str, Any]) -> str:
     return str(getattr(unit, "value", unit))
 
 
-def _is_filler(row: Mapping[str, Any]) -> bool:
+def _is_possible_stand_in(row: Mapping[str, Any]) -> bool:
     return (
         row.get("material_id") == FILLER_MATERIAL_ID
         and row.get("quantity") == FILLER_QUANTITY
@@ -255,7 +275,7 @@ class _Checker:
                 node_id=node.get("id"),
                 node_name=node.get("name") or "",
                 message=message,
-                confirmed=bool(node.get("weight_confirmed")),
+                confirmed=rule in _CHECKED_MEASUREMENT_RULES and bool(node.get("weight_confirmed")),
                 **{key: _finite(value) for key, value in values.items()},
             )
         )
@@ -297,16 +317,6 @@ class _Checker:
                     recorded_g=weight,
                 )
             self.density_check(node, weight)
-        for row in node.get("bill_of_materials") or []:
-            if _is_filler(row):
-                self.add(
-                    MassRule.FILLER_BOM_ROW,
-                    MassSeverity.INFO,
-                    node,
-                    f"Bill of materials row of 42 {_unit(row)} of material 1: a stand-in, not a "
-                    "measurement. It is not counted as mass.",
-                    recorded_g=FILLER_QUANTITY * GRAMS_PER_UNIT[_unit(row)],
-                )
 
     def density_check(self, node: Node, weight: float) -> None:
         dims = [float(node.get(key) or 0) for key in ("height_cm", "width_cm", "depth_cm")]
@@ -443,10 +453,20 @@ class _Checker:
                     "A decimal or unit slip?",
                     recorded_g=weight,
                     reference_g=reference,
-                    suggested_g=round(weight / 10**power, 6),
+                    suggested_g=_suggested_weight(weight / 10**power),
                 )
 
     def record_checks(self, node: Node, *, is_part: bool) -> None:
+        for row in node.get("bill_of_materials") or []:
+            if _is_possible_stand_in(row):
+                self.add(
+                    MassRule.FILLER_BOM_ROW,
+                    MassSeverity.INFO,
+                    node,
+                    f"The 42 {_unit(row)} entry for material 1 may be a stand-in. "
+                    "Check it against the original measurement.",
+                    recorded_g=FILLER_QUANTITY * GRAMS_PER_UNIT[_unit(row)],
+                )
         name = (node.get("name") or "").strip()
         if PLACEHOLDER_NAME.match(name.lower()) or len(name) < 2:  # The API's minimum name length.
             self.add(MassRule.PLACEHOLDER_NAME, MassSeverity.WARNING, node, f"'{name}' looks like a placeholder name.")
@@ -467,9 +487,10 @@ class _Checker:
             return
         if node.get("weight_g") is None:
             self.add(MassRule.LEAF_WITHOUT_WEIGHT, MassSeverity.INFO, node, "Not weighed: totals above it are partial.")
-        real_rows = [row for row in node.get("bill_of_materials") or [] if not _is_filler(row)]
         if is_part and not (
-            node.get("product_type_id") or real_rows or MATERIAL_TAG.search(node.get("description") or "")
+            node.get("product_type_id")
+            or node.get("bill_of_materials")
+            or MATERIAL_TAG.search(node.get("description") or "")
         ):
             self.add(
                 MassRule.LEAF_WITHOUT_MATERIAL,

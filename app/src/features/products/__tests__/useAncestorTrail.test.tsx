@@ -116,7 +116,7 @@ describe('useParentRecord', () => {
     const parent = node(42, 'component', 41);
     mockGetComponent.mockResolvedValue(parent);
     const { result } = await renderHook(() => useParentRecord(42), { wrapper });
-    await waitFor(() => expect(result.current).toEqual(parent));
+    await waitFor(() => expect(result.current).toMatchObject({ parent, status: undefined }));
     expect(mockGetComponent).not.toHaveBeenCalledWith(41);
   });
 
@@ -134,7 +134,7 @@ describe('useParentRecord', () => {
             <QueryClientProvider client={client}>{children}</QueryClientProvider>
           ),
         });
-        expect(result.current).toEqual(parent);
+        expect(result.current).toMatchObject({ parent, status: undefined });
         expect(mockGetBaseProduct).not.toHaveBeenCalled();
         expect(mockGetComponent).not.toHaveBeenCalled();
         await unmount();

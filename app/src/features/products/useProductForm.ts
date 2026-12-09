@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { onlineManager, useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { type RefObject, useEffect, useRef } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import {
   type FieldErrors,
   type FieldPath,
@@ -20,11 +20,17 @@ import { isEditConflict, MediaSyncError } from '@/services/api/saving';
 import { type ProductFormValues, productSchema } from '@/services/api/validation/productSchema';
 import type { Product } from '@/types/Product';
 import { getErrorMessage } from '@/utils/errors';
-import type { AmountDraftFlush } from './amountDraftFlush';
-import { blockingMassFinding, inlineMassFindings } from './massCheck';
+import type {
+  AmountDraftFlush,
+  MeasurementDraftChange,
+  WeightDraftFlush,
+} from './amountDraftFlush';
+import { blockingMassFinding, type InlineMassFinding, inlineMassFindings } from './massCheck';
 import {
+  componentTreeQueryOptions,
   type ProductRole,
   QUEUED_OFFLINE_LABEL,
+  type SaveProductVariables,
   useDeleteProductMutation,
   useSaveProductMutation,
 } from './queries';
@@ -58,7 +64,56 @@ const FIELD_SECTION: Record<string, SectionKey> = {
   images: 'media',
 };
 
-type MassContext = { parent?: Product; saved?: Product };
+type MassContext = {
+  readParent?: ReturnType<typeof useParentRecord>['read'];
+  parent?: Product;
+  status?: 'pending' | 'unavailable';
+  saved?: Product;
+  tree?: Product[] | null;
+  parentTree?: Product[] | null;
+};
+
+// The detail record supplies the current direct parts. The tree fills in their omitted children.
+function withDescendants(record: Product, tree: Product[] | null | undefined): Product {
+  if (!tree || !record.components) return record;
+  const byId = new Map(tree.map((part) => [part.id, part.components]));
+  return {
+    ...record,
+    components: record.components.map((part) =>
+      part.components === undefined && part.physicalProperties.weight === undefined
+        ? { ...part, components: byId.get(part.id) }
+        : part,
+    ),
+  };
+}
+
+function formMassFindings(product: Product, context?: MassContext): InlineMassFinding[] {
+  const { parent, status } = context?.readParent?.() ?? context ?? {};
+  const { saved, tree, parentTree } = context ?? {};
+  const weightChanged = product.physicalProperties?.weight !== saved?.physicalProperties.weight;
+  const amountChanged = (product.amountInParent ?? 1) !== (saved?.amountInParent ?? 1);
+  const field = amountChanged && !weightChanged ? 'amountInParent' : 'weight';
+  const findings = inlineMassFindings(
+    withDescendants(
+      product,
+      tree ?? parentTree?.find((part) => part.id === product.id)?.components,
+    ),
+    parent && withDescendants(parent, parentTree),
+    weightChanged !== amountChanged ? field : undefined,
+  );
+  if (status === 'unavailable' || (status === 'pending' && (weightChanged || amountChanged))) {
+    findings.push({
+      rule: status === 'pending' ? 'parent_pending' : 'parent_unavailable',
+      severity: 'info',
+      field,
+      message:
+        status === 'pending'
+          ? 'Loading the parent to check this edit. Wait for the check, then save.'
+          : 'The parent is unavailable. Saving skips the comparison with the parent.',
+    });
+  }
+  return findings;
+}
 
 /**
  * The schema's resolver plus the mass checks: an error finding on a weight or amount the
@@ -78,51 +133,58 @@ export const massCheckedResolver: Resolver<ProductFormValues, MassContext> = asy
   const snapshot = { ...values };
   const result = await schemaResolver(snapshot, context, options);
   const product = snapshot as Product;
-  const block = blockingMassFinding(
-    product,
-    inlineMassFindings(product, context?.parent),
-    context?.saved,
-  );
+  const findings = formMassFindings(product, context);
+  const block =
+    findings.find((finding) => finding.rule === 'parent_pending') ??
+    blockingMassFinding(product, findings, context?.saved);
   if (!block) return result;
   const error = { type: 'mass', message: block.message };
   const errors: FieldErrors<ProductFormValues> = { ...result.errors };
-  if (block.field === 'amountInParent') errors.amountInParent = error;
-  else errors.physicalProperties = { ...errors.physicalProperties, weight: error };
+  if (block.field === 'amountInParent') errors.amountInParent ??= error;
+  else if (!errors.physicalProperties?.weight) {
+    errors.physicalProperties = { ...errors.physicalProperties, weight: error };
+  }
   return { values: {}, errors };
 };
 
 /** The product form, validated by the schema and the mass checks against the parent record. */
 function useMassCheckedForm(serverProduct: Product | undefined, editMode: boolean) {
   // Edit mode opens a saved record, so its parent is known before the form is.
-  const parent = useParentRecord(
+  const { parent, status, read } = useParentRecord(
     editMode && serverProduct?.role === 'component' ? serverProduct.parentID : undefined,
   );
+  // WeightTotal fetches these trees when the components section opens. Observe its cache
+  // so descendants can improve the check without starting another tree request.
+  const { data: tree } = useQuery({
+    ...componentTreeQueryOptions(serverProduct?.id ?? 0),
+    enabled: false,
+  });
+  const { data: parentTree } = useQuery({
+    ...componentTreeQueryOptions(parent?.id ?? 0),
+    enabled: false,
+  });
+  const context = { parent, status, readParent: read, saved: serverProduct, tree, parentTree };
   const form = useForm<ProductFormValues, MassContext>({
     resolver: massCheckedResolver,
-    context: { parent, saved: serverProduct },
+    context,
     // Loading sentinel until hydration resets to server data; otherwise
     // `product` is a malformed `{}`.
     defaultValues: newProduct(),
     mode: 'onChange',
   });
-  return { form, parent };
+  return { form, context };
 }
 
 function buildValidationResult(
   formState: ReturnType<typeof useForm<ProductFormValues>>['formState'],
 ) {
   const { errors } = formState;
-  const amountMassError = errors.amountInParent?.type === 'mass';
-  const firstErrorField = Object.keys(FIELD_SECTION).find(
-    (field) => field in errors && !(amountMassError && field === 'amountInParent'),
-  );
-  const firstSection = firstErrorField ? FIELD_SECTION[firstErrorField] : undefined;
+  const firstErrorField = Object.keys(FIELD_SECTION).find((field) => field in errors);
   return {
     isValid: formState.isValid,
     error: getFirstFormError(errors),
     errorCount: Object.keys(errors).length,
-    // The amount field is in Overview, but the mass finding and confirmation are under Weight.
-    firstErrorSection: amountMassError && firstSection !== 'overview' ? 'properties' : firstSection,
+    firstErrorSection: firstErrorField ? FIELD_SECTION[firstErrorField] : undefined,
   };
 }
 
@@ -148,22 +210,52 @@ function withdrawWeightConfirmation({
   if (getValues('weightConfirmed')) setValue('weightConfirmed', false, { shouldDirty: true });
 }
 
+// A blur and Save can submit the same edit before either sees the mutation state.
+function useSaveSnapshot(mutate: ReturnType<typeof useSaveProductMutation>['mutateAsync']) {
+  const active = useRef<{ variables: SaveProductVariables; promise: Promise<number> } | null>(null);
+  return async (variables: SaveProductVariables) => {
+    const current = active.current;
+    if (current && JSON.stringify(current.variables) === JSON.stringify(variables))
+      return current.promise;
+    const promise = mutate(variables);
+    active.current = { variables, promise };
+    try {
+      return await promise;
+    } finally {
+      if (active.current?.promise === promise) active.current = null;
+    }
+  };
+}
+
+function useProductEdits() {
+  const edits = useRef({ revision: 0, drafts: new Set<InlineMassFinding['field']>() });
+  const [hasMeasurementDraft, setHasMeasurementDraft] = useState(false);
+  const onMeasurementDraftChange = useCallback<MeasurementDraftChange>((field, dirty) => {
+    if (dirty) edits.current.drafts.add(field);
+    else edits.current.drafts.delete(field);
+    setHasMeasurementDraft(edits.current.drafts.size > 0);
+  }, []);
+  return { edits, hasMeasurementDraft, onMeasurementDraftChange };
+}
+
 function useProductFieldHandlers({
   form,
   editMode,
-  saveMutation,
+  edits,
+  saveSnapshot,
   serverProduct,
   dialog,
   onEditConflict,
 }: {
   form: ReturnType<typeof useForm<ProductFormValues>>;
   editMode: boolean;
-  saveMutation: ReturnType<typeof useSaveProductMutation>;
+  edits: ReturnType<typeof useProductEdits>['edits'];
+  saveSnapshot: ReturnType<typeof useSaveSnapshot>;
   serverProduct: Product | undefined;
   dialog: ReturnType<typeof useDialog>;
   onEditConflict: () => void;
 }) {
-  const { setValue, getValues, trigger, reset, formState } = form;
+  const { setValue, getValues, handleSubmit, resetDefaultValues, formState } = form;
 
   /** Commit a field, then PATCH the record if the field changed and the form validates. */
   const commit = async <K extends FieldPath<ProductFormValues>>(
@@ -171,37 +263,32 @@ function useProductFieldHandlers({
     value: FieldPathValue<ProductFormValues, K>,
   ) => {
     const previous = getValues(field);
+    const changed = JSON.stringify(previous ?? null) !== JSON.stringify(value ?? null);
+    if (changed) edits.current.revision++;
     setValue(field, value, { shouldValidate: true, shouldDirty: true });
-    if (!editMode || !BLUR_SAVE_FIELDS.has(field) || !serverProduct) return;
+    if (!changed || !editMode || !BLUR_SAVE_FIELDS.has(field) || !serverProduct) return;
     if (typeof getValues('id') !== 'number') return;
-    // Unchanged (JSON: the values are plain strings, numbers or flat objects).
-    if (JSON.stringify(previous ?? null) === JSON.stringify(value ?? null)) return;
     // An invalid form is shown by the field, never sent; the explicit Save
     // button reports it as "N fields need attention".
-    if (!(await trigger())) return;
-
-    // Media is never part of a blur-save: same images/videos on both sides of
-    // the diff, so only the entity PATCH goes out.
-    const images = serverProduct.images ?? [];
-    const videos = serverProduct.videos ?? [];
-    const snapshot = { ...getValues(), images, videos } as Product;
-    try {
-      await saveMutation.mutateAsync({
-        product: snapshot,
-        originalImages: images,
-        originalVideos: videos,
-      });
-      // Everything in the PATCH is now the server state; pending media keeps
-      // its dirty state so the explicit Save still uploads it.
-      const defaults = formState.defaultValues ?? {};
-      reset(
-        { ...snapshot, images: defaults.images, videos: defaults.videos } as ProductFormValues,
-        { keepValues: true, keepErrors: true, keepIsValid: true },
-      );
-    } catch (err) {
-      if (isEditConflict(err)) onEditConflict();
-      else dialog.toast(getErrorMessage(err, "Couldn't save. Press Save to try again."));
-    }
+    await handleSubmit(async (validated) => {
+      // The resolver checked this snapshot. Other fields may already have changed during validation.
+      const images = serverProduct.images ?? [];
+      const videos = serverProduct.videos ?? [];
+      const snapshot = { ...validated, images, videos } as Product;
+      try {
+        await saveSnapshot({ product: snapshot, originalImages: images, originalVideos: videos });
+        // Keep edits made while the PATCH was in flight, including media awaiting explicit Save.
+        const defaults = formState.defaultValues ?? {};
+        resetDefaultValues({
+          ...snapshot,
+          images: defaults.images,
+          videos: defaults.videos,
+        } as ProductFormValues);
+      } catch (err) {
+        if (isEditConflict(err)) onEditConflict();
+        else dialog.toast(getErrorMessage(err, "Couldn't save. Press Save to try again."));
+      }
+    })();
   };
 
   const updateField = <K extends FieldPath<ProductFormValues>>(field: K) => {
@@ -261,38 +348,62 @@ function useProductFormHydration({
   }, [serverProduct, editMode, reset]);
 }
 
+type ProductImage = NonNullable<Product['images']>[number];
+
+// addImage fills in the persisted ID and URL on the submitted image. The live form can
+// meanwhile contain a reordered list, new photos, and copies of those same staged images.
+function applyUploadedImages(
+  images: ProductImage[],
+  uploads: { localUrl: string; image: ProductImage }[],
+): ProductImage[] {
+  return images.map((image) => {
+    if (image.id !== undefined) return image;
+    const match = uploads.findIndex(
+      (upload) => upload.localUrl === image.url && upload.image.id !== undefined,
+    );
+    if (match < 0) return image;
+    const [upload] = uploads.splice(match, 1);
+    return upload ? { ...image, id: upload.image.id, url: upload.image.url } : image;
+  });
+}
+
 function useProductFormActions({
   amountFlushRef,
+  weightFlushRef,
   deleteMutation,
   dialog,
+  edits,
   form,
   idempotencyKeyRef,
-  isDirty,
   onDeleteSuccess,
   onEditConflict,
   onSaveSuccess,
   product,
   replace,
-  saveMutation,
+  saveSnapshot,
   serverProduct,
 }: {
   amountFlushRef: RefObject<AmountDraftFlush | null>;
+  weightFlushRef: RefObject<WeightDraftFlush | null>;
   deleteMutation: ReturnType<typeof useDeleteProductMutation>;
+  edits: ReturnType<typeof useProductEdits>['edits'];
   dialog: ReturnType<typeof useDialog>;
   form: ReturnType<typeof useForm<ProductFormValues>>;
   idempotencyKeyRef: RefObject<string | null>;
-  isDirty: boolean;
   onDeleteSuccess?: () => void;
   onEditConflict: () => void;
   onSaveSuccess?: (savedId: number) => void;
   product: Product;
   replace: ReturnType<typeof useRouter>['replace'];
-  saveMutation: ReturnType<typeof useSaveProductMutation>;
+  saveSnapshot: ReturnType<typeof useSaveSnapshot>;
   serverProduct: Product | undefined;
 }) {
-  const { getValues, handleSubmit, reset, setValue } = form;
-  const submit = async (validated: ProductFormValues) => {
+  const { getValues, handleSubmit, reset, resetDefaultValues, setValue } = form;
+  const submit = async (validated: ProductFormValues, revision: number) => {
     const currentProduct = validated as Product;
+    const uploads = (currentProduct.images ?? [])
+      .filter((image) => image.id === undefined)
+      .map((image) => ({ localUrl: image.url, image }));
     try {
       // One Idempotency-Key per draft, not per attempt: a second press of Save
       // after a lost response must replay, not create a second record.
@@ -301,17 +412,26 @@ function useProductFormActions({
         idempotencyKeyRef.current = createRequestId();
       }
       const idempotencyKey = isCreate ? (idempotencyKeyRef.current ?? undefined) : undefined;
-      const savedId = await saveMutation.mutateAsync({
+      const savedId = await saveSnapshot({
         product: currentProduct,
-        originalImages: serverProduct?.images ?? [],
+        originalImages:
+          (form.formState.defaultValues?.images as Product['images']) ??
+          serverProduct?.images ??
+          [],
         originalVideos: serverProduct?.videos ?? [],
         idempotencyKey,
       });
-      // Reset so the beforeRemove guard does not block the exit; release the
-      // key so a later draft on this screen does not reuse it.
       idempotencyKeyRef.current = null;
-      reset({ ...currentProduct, id: savedId });
-      onSaveSuccess?.(savedId);
+      const saved = { ...currentProduct, id: savedId };
+      if (edits.current.revision === revision && edits.current.drafts.size === 0) {
+        // Uploads replace local image URLs with persisted URLs and IDs.
+        reset(saved);
+        onSaveSuccess?.(savedId);
+      } else {
+        if (isCreate) setValue('id', savedId);
+        if (uploads.length) setValue('images', applyUploadedImages(getValues('images'), uploads));
+        resetDefaultValues(saved);
+      }
     } catch (err) {
       if (isEditConflict(err)) {
         onEditConflict();
@@ -335,8 +455,16 @@ function useProductFormActions({
   };
 
   const saveAndExit = useSingleFlight(async () => {
-    // Save can fire before AmountChip's input blurs. Commit the draft to the form,
-    // not to the blur-save path, so one validated snapshot reaches the mutation.
+    // Save can fire before a measurement input blurs. Both drafts belong in one validated snapshot.
+    const flushedWeight = weightFlushRef.current?.();
+    if (flushedWeight && flushedWeight.value !== getValues('physicalProperties.weight')) {
+      withdrawWeightConfirmation(form);
+      setValue(
+        'physicalProperties',
+        { ...getValues('physicalProperties'), weight: flushedWeight.value },
+        { shouldDirty: true },
+      );
+    }
     const flushedAmount = amountFlushRef.current?.();
     const amountChanged =
       flushedAmount !== undefined && flushedAmount !== (getValues('amountInParent') ?? 1);
@@ -345,9 +473,11 @@ function useProductFormActions({
       setValue('amountInParent', flushedAmount, { shouldDirty: true });
     }
 
-    if (isDirty || amountChanged) {
-      await handleSubmit(submit)();
-    } else {
+    // A blur may have changed the form in this tick, before isDirty renders.
+    if (Object.keys(getValues(undefined, { dirtyFields: true })).length) {
+      const revision = edits.current.revision;
+      await handleSubmit((values) => submit(values, revision))();
+    } else if (edits.current.drafts.size === 0) {
       const currentId = getValues('id');
       if (typeof currentId === 'number') onSaveSuccess?.(currentId);
     }
@@ -440,7 +570,7 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
   const activeQuery = isBaseRole ? baseQuery : componentQuery;
   const { data: serverProduct, isLoading, isError, error, refetch } = activeQuery;
 
-  const { form, parent } = useMassCheckedForm(serverProduct, options.initialEditMode === true);
+  const { form, context } = useMassCheckedForm(serverProduct, options.initialEditMode === true);
   const { reset, formState, trigger } = form;
   const { isDirty } = formState;
 
@@ -452,7 +582,8 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
   // Per-screen constant (?edit=1); nothing flips it at runtime.
   const editMode = options.initialEditMode === true;
 
-  const massFindings = editMode ? inlineMassFindings(product, parent) : [];
+  const massFindings = editMode ? formMassFindings(product, context) : [];
+  const massBlockingField = blockingMassFinding(product, massFindings, serverProduct)?.field;
 
   useProductFormHydration({ editMode, reset, serverProduct });
 
@@ -461,9 +592,10 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
   // biome-ignore lint/correctness/useExhaustiveDependencies: a newly loaded parent changes the resolver context, not trigger.
   useEffect(() => {
     if (editMode) trigger().catch(() => {});
-  }, [editMode, parent, trigger]);
+  }, [editMode, context.parent, context.status, context.tree, context.parentTree, trigger]);
 
   const saveMutation = useSaveProductMutation();
+  const saveSnapshot = useSaveSnapshot(saveMutation.mutateAsync);
   const deleteMutation = useDeleteProductMutation();
 
   // Announce the queued-offline state once per pause.
@@ -473,47 +605,50 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
 
   // AmountChip registers its pending-draft flush here (see amountDraftFlush.ts).
   const amountFlushRef = useRef<AmountDraftFlush | null>(null);
+  const weightFlushRef = useRef<WeightDraftFlush | null>(null);
 
   // Lives for the draft's lifetime; minted in saveAndExit.
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const onEditConflict = editConflictAlert(dialog, refetch, reset);
 
+  const { edits, hasMeasurementDraft, onMeasurementDraftChange } = useProductEdits();
   const fieldHandlers = useProductFieldHandlers({
     form,
     editMode,
-    saveMutation,
+    edits,
+    saveSnapshot,
     serverProduct,
     dialog,
     onEditConflict,
   });
   const { saveAndExit, onProductDelete } = useProductFormActions({
     amountFlushRef,
+    weightFlushRef,
     deleteMutation,
     dialog,
+    edits,
     form,
     idempotencyKeyRef,
-    isDirty,
     onDeleteSuccess: options.onDeleteSuccess,
     onEditConflict,
     onSaveSuccess: options.onSaveSuccess,
     product,
     replace,
-    saveMutation,
+    saveSnapshot,
     serverProduct,
   });
-
-  const isProductComponent = product.role === 'component';
-  const validationResult = buildValidationResult(formState);
 
   return {
     product,
     editMode,
-    isDirty,
+    isDirty: isDirty || hasMeasurementDraft,
+    onMeasurementDraftChange,
     serverProduct,
-    isProductComponent,
-    validationResult,
+    isProductComponent: product.role === 'component',
+    validationResult: buildValidationResult(formState),
     massFindings,
+    massBlockingField,
     isLoading,
     isError,
     error,
@@ -525,5 +660,6 @@ export function useProductForm(id: string | undefined, options: UseProductFormOp
     saveAndExit,
     onProductDelete,
     amountFlushRef,
+    weightFlushRef,
   };
 }

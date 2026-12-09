@@ -1,4 +1,5 @@
-import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { onlineManager, type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
 import { baseProductQueryOptions, componentQueryOptions } from '@/features/product-entity/queries';
 import { isProductNotFoundError } from '@/services/api/products';
 import type { Product } from '@/types/Product';
@@ -55,24 +56,60 @@ async function walkAncestors(
 }
 
 /** The direct parent's record, with its first-level components, for the weight checks. */
-export function useParentRecord(parentID: number | undefined): Product | undefined {
+export function useParentRecord(parentID: number | undefined) {
+  useSyncExternalStore(
+    (notify) => onlineManager.subscribe(notify),
+    () => onlineManager.isOnline(),
+    () => true,
+  );
   const queryClient = useQueryClient();
   const baseOptions = baseProductQueryOptions(parentID);
   const componentOptions = componentQueryOptions(parentID);
+  const roleKey = ['parentRecordRole', parentID ?? null] as const;
   const cached =
     queryClient.getQueryData(componentOptions.queryKey) ??
     queryClient.getQueryData(baseOptions.queryKey);
+  const notifyOnChangeProps: Array<'data' | 'fetchStatus' | 'status'> = [
+    'data',
+    'fetchStatus',
+    'status',
+  ];
   const role = useQuery({
-    queryKey: ['parentRecordRole', parentID ?? null] as const,
+    queryKey: roleKey,
     queryFn: async () => (await fetchNodeByEitherRole(queryClient, parentID as number)).role,
     enabled: typeof parentID === 'number' && cached === undefined,
     staleTime: Infinity,
+    notifyOnChangeProps,
   });
   const parentRole = cached?.role ?? role.data;
-  const base = useQuery({ ...baseOptions, enabled: parentRole === 'product' });
-  const component = useQuery({ ...componentOptions, enabled: parentRole === 'component' });
-  if (!parentRole) return undefined;
-  return parentRole === 'component' ? component.data : base.data;
+  useQuery({ ...baseOptions, enabled: parentRole === 'product', notifyOnChangeProps });
+  useQuery({ ...componentOptions, enabled: parentRole === 'component', notifyOnChangeProps });
+
+  // Saves can follow invalidation before the query observer's next render.
+  const read = () => {
+    const component = queryClient.getQueryState(componentOptions.queryKey);
+    const base = queryClient.getQueryState(baseOptions.queryKey);
+    const parent = component?.data ?? base?.data;
+    const knownRole = parent?.role ?? queryClient.getQueryData<Product['role']>(roleKey);
+    const lookup =
+      knownRole === 'component'
+        ? component
+        : knownRole === 'product'
+          ? base
+          : queryClient.getQueryState(roleKey);
+    const online = onlineManager.isOnline();
+    if (parentID !== undefined) {
+      if (online && lookup?.fetchStatus === 'fetching')
+        return { parent, status: 'pending' } as const;
+      if (!parent) {
+        const unavailable =
+          !online || lookup?.fetchStatus === 'paused' || lookup?.status === 'error';
+        return { parent, status: unavailable ? 'unavailable' : 'pending' } as const;
+      }
+    }
+    return { parent, status: undefined };
+  };
+  return { ...read(), read };
 }
 
 export function useAncestorTrail(parentID: number | undefined) {

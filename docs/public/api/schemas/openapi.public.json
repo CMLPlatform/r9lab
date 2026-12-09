@@ -3367,11 +3367,11 @@
                 "type": "null"
               }
             ],
-            "description": "First-level components, weight times amount; null without components.",
+            "description": "Total component weight in grams, counting the amount at each level. An unweighed component contributes the total of its own parts. Null when the product has no components.",
             "title": "Parts G"
           },
           "parts_missing": {
-            "description": "First-level components with no weight anywhere in their subtree.",
+            "description": "Number of unweighed leaf components reached while adding up the parts.",
             "title": "Parts Missing",
             "type": "integer"
           },
@@ -3414,13 +3414,13 @@
         "description": "One check that failed on one product or component.",
         "properties": {
           "category": {
-            "description": "'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for rows to ignore.",
+            "description": "'mass' for weights, 'record' for names, tags and gaps, 'data_quality' for possible stand-ins.",
             "title": "Category",
             "type": "string"
           },
           "confirmed": {
             "default": false,
-            "description": "The contributor marked this weight as checked and right.",
+            "description": "True for a finding about a recorded weight or amount that the contributor checked.",
             "title": "Confirmed",
             "type": "boolean"
           },
@@ -19369,7 +19369,7 @@
     },
     "/v1/products/{product_id}/mass-check": {
       "get": {
-        "description": "Run the mass sense checks over a base product and every component below it.\n\nReturns the recorded weight, the first-level parts sum and the gap between them, and one\nfinding per failed check: a part heavier than its parent, parts that add up to more or much\nless than their parent, a likely decimal or unit slip, an impossible density, and known\nfiller rows in bills of materials. Nothing here blocks a save; the app asks for a\nconfirmation on errors.",
+        "description": "Run the mass sense checks over a base product and every component below it.\n\nReturns the recorded weight, the first-level parts sum and the gap between them, and one\nfinding per failed check: a part heavier than its parent, parts that add up to more or much\nless than their parent, a likely decimal or unit slip, an impossible density, and possible\nstand-ins in bills of materials. The app asks for confirmation before saving a changed\nweight or amount that triggers an error.",
         "operationId": "get_product_mass_check_v1_products__product_id__mass_check_get",
         "parameters": [
           {
