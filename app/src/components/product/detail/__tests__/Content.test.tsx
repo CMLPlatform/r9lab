@@ -171,3 +171,19 @@ describe('ProductPageContent — missing-data checklist (#325)', () => {
     expect(enterEditMode).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ProductPageContent — repair and reuse panel', () => {
+  it('shows on a saved product in view mode', async () => {
+    await renderContent();
+    expect(await screen.findByText('Repair and reuse')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['edit mode', { editMode: true }],
+    ['a component', { product: { ...baseProduct, role: 'component' as const } }],
+    ['an unsaved product', { product: { ...baseProduct, id: undefined } }],
+  ])('is absent in %s', async (_case, overrides) => {
+    await renderContent(overrides);
+    expect(screen.queryByText('Repair and reuse')).toBeNull();
+  });
+});

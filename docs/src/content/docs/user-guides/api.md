@@ -60,6 +60,19 @@ The category trees (`GET /v1/categories/tree`, `GET /v1/categories/{id}/subcateg
 `GET /v1/taxonomies/{id}/categories/tree`) are paged the same way: each page holds `size` top-level
 categories, each with its subcategories down to `recursion_depth`.
 
+## Reading repair information
+
+These public routes are for base products, not components:
+
+- `GET /v1/products/{id}/repair-outcomes` returns the Open Repair Data summary for the matching
+  product type, or `null` if there is no match. It does not call iFixit.
+- `GET /v1/products/{id}/repair-guides` returns the iFixit search link and any matching guides, or
+  `null` if the record has nothing to search for. An `available` response can have no matching
+  guides. `unavailable` means the lookup did not complete. `link_only` means the server did not
+  run a lookup, so use the search link.
+
+Both sources carry their own credits and licence. They are not measurements of the recorded item.
+
 ## Sorting product lists
 
 Product lists take `order_by` with one or more keys, each prefixed `+` (ascending, the default) or

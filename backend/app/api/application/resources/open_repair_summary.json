@@ -1,0 +1,920 @@
+{
+ "source": {
+  "name": "Open Repair Data",
+  "publisher": "Open Repair Alliance",
+  "version": "ORDS v0.3, October 2026 release, records to the end of July 2026",
+  "url": "https://openrepair.org/open-data/downloads/",
+  "licence": "CC BY-SA 4.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/"
+ },
+ "categories": {
+  "Aircon/dehumidifier": {
+   "records": 1887,
+   "fixed": 777,
+   "repairable": 401,
+   "end_of_life": 597,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 73
+    },
+    {
+     "label": "Repair information not available",
+     "count": 51
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 44
+    }
+   ],
+   "faults": null
+  },
+  "Battery/charger/adapter": {
+   "records": 7141,
+   "fixed": 4119,
+   "repairable": 896,
+   "end_of_life": 1904,
+   "top_barriers": [
+    {
+     "label": "Product too worn out",
+     "count": 194
+    },
+    {
+     "label": "No way to open product",
+     "count": 189
+    },
+    {
+     "label": "Repair information not available",
+     "count": 178
+    }
+   ],
+   "faults": null
+  },
+  "Coffee maker": {
+   "records": 24651,
+   "fixed": 11984,
+   "repairable": 4798,
+   "end_of_life": 7350,
+   "top_barriers": [
+    {
+     "label": "Spare parts too expensive",
+     "count": 635
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 626
+    },
+    {
+     "label": "No way to open product",
+     "count": 559
+    }
+   ],
+   "faults": null
+  },
+  "DSLR/video camera": {
+   "records": 1091,
+   "fixed": 366,
+   "repairable": 263,
+   "end_of_life": 413,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 53
+    },
+    {
+     "label": "Repair information not available",
+     "count": 38
+    },
+    {
+     "label": "Product too worn out",
+     "count": 30
+    }
+   ],
+   "faults": null
+  },
+  "Decorative or safety lights": {
+   "records": 9671,
+   "fixed": 6083,
+   "repairable": 1370,
+   "end_of_life": 1996,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 273
+    },
+    {
+     "label": "No way to open product",
+     "count": 228
+    },
+    {
+     "label": "Product too worn out",
+     "count": 180
+    }
+   ],
+   "faults": null
+  },
+  "Desktop computer": {
+   "records": 1846,
+   "fixed": 1070,
+   "repairable": 405,
+   "end_of_life": 288,
+   "top_barriers": [
+    {
+     "label": "Repair information not available",
+     "count": 43
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 40
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 25
+    }
+   ],
+   "faults": {
+    "source": "CompCat",
+    "records": 583,
+    "top": [
+     {
+      "label": "Power/battery",
+      "count": 73
+     },
+     {
+      "label": "Configuration",
+      "count": 42
+     },
+     {
+      "label": "Performance",
+      "count": 35
+     }
+    ]
+   }
+  },
+  "Digital compact camera": {
+   "records": 1761,
+   "fixed": 662,
+   "repairable": 395,
+   "end_of_life": 623,
+   "top_barriers": [
+    {
+     "label": "Repair information not available",
+     "count": 64
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 54
+    },
+    {
+     "label": "No way to open product",
+     "count": 44
+    }
+   ],
+   "faults": null
+  },
+  "Fan": {
+   "records": 4062,
+   "fixed": 2216,
+   "repairable": 463,
+   "end_of_life": 1226,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 158
+    },
+    {
+     "label": "Product too worn out",
+     "count": 147
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 100
+    }
+   ],
+   "faults": null
+  },
+  "Flat screen": {
+   "records": 4790,
+   "fixed": 1489,
+   "repairable": 1330,
+   "end_of_life": 1839,
+   "top_barriers": [
+    {
+     "label": "Spare parts too expensive",
+     "count": 202
+    },
+    {
+     "label": "Repair information not available",
+     "count": 192
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 173
+    }
+   ],
+   "faults": null
+  },
+  "Food processor": {
+   "records": 21233,
+   "fixed": 11245,
+   "repairable": 3028,
+   "end_of_life": 6166,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 921
+    },
+    {
+     "label": "No way to open product",
+     "count": 734
+    },
+    {
+     "label": "Product too worn out",
+     "count": 604
+    }
+   ],
+   "faults": null
+  },
+  "Games console": {
+   "records": 1481,
+   "fixed": 636,
+   "repairable": 427,
+   "end_of_life": 373,
+   "top_barriers": [
+    {
+     "label": "Repair information not available",
+     "count": 43
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 35
+    },
+    {
+     "label": "Product too worn out",
+     "count": 19
+    }
+   ],
+   "faults": null
+  },
+  "Hair & beauty item": {
+   "records": 7541,
+   "fixed": 3838,
+   "repairable": 1170,
+   "end_of_life": 2305,
+   "top_barriers": [
+    {
+     "label": "No way to open product",
+     "count": 357
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 279
+    },
+    {
+     "label": "Product too worn out",
+     "count": 187
+    }
+   ],
+   "faults": null
+  },
+  "Hair dryer": {
+   "records": 4467,
+   "fixed": 2887,
+   "repairable": 347,
+   "end_of_life": 1098,
+   "top_barriers": [
+    {
+     "label": "No way to open product",
+     "count": 184
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 138
+    },
+    {
+     "label": "Product too worn out",
+     "count": 91
+    }
+   ],
+   "faults": null
+  },
+  "Handheld entertainment device": {
+   "records": 3229,
+   "fixed": 1506,
+   "repairable": 796,
+   "end_of_life": 808,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 110
+    },
+    {
+     "label": "Repair information not available",
+     "count": 67
+    },
+    {
+     "label": "No way to open product",
+     "count": 59
+    }
+   ],
+   "faults": null
+  },
+  "Headphones": {
+   "records": 4623,
+   "fixed": 2494,
+   "repairable": 767,
+   "end_of_life": 1131,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 157
+    },
+    {
+     "label": "No way to open product",
+     "count": 116
+    },
+    {
+     "label": "Repair information not available",
+     "count": 99
+    }
+   ],
+   "faults": null
+  },
+  "Hi-Fi integrated": {
+   "records": 6673,
+   "fixed": 3116,
+   "repairable": 1418,
+   "end_of_life": 1871,
+   "top_barriers": [
+    {
+     "label": "Repair information not available",
+     "count": 263
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 256
+    },
+    {
+     "label": "Product too worn out",
+     "count": 121
+    }
+   ],
+   "faults": null
+  },
+  "Hi-Fi separates": {
+   "records": 23449,
+   "fixed": 11048,
+   "repairable": 4854,
+   "end_of_life": 6744,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 744
+    },
+    {
+     "label": "Repair information not available",
+     "count": 646
+    },
+    {
+     "label": "Product too worn out",
+     "count": 469
+    }
+   ],
+   "faults": null
+  },
+  "Iron": {
+   "records": 9073,
+   "fixed": 4260,
+   "repairable": 1769,
+   "end_of_life": 2854,
+   "top_barriers": [
+    {
+     "label": "No way to open product",
+     "count": 286
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 278
+    },
+    {
+     "label": "Product too worn out",
+     "count": 228
+    }
+   ],
+   "faults": null
+  },
+  "Kettle": {
+   "records": 8913,
+   "fixed": 3853,
+   "repairable": 997,
+   "end_of_life": 3742,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 669
+    },
+    {
+     "label": "Product too worn out",
+     "count": 442
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 234
+    }
+   ],
+   "faults": null
+  },
+  "Lamp": {
+   "records": 29158,
+   "fixed": 20501,
+   "repairable": 4444,
+   "end_of_life": 3450,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 533
+    },
+    {
+     "label": "Repair information not available",
+     "count": 279
+    },
+    {
+     "label": "No way to open product",
+     "count": 253
+    }
+   ],
+   "faults": null
+  },
+  "Laptop": {
+   "records": 16955,
+   "fixed": 9416,
+   "repairable": 4287,
+   "end_of_life": 2593,
+   "top_barriers": [
+    {
+     "label": "Spare parts too expensive",
+     "count": 208
+    },
+    {
+     "label": "Repair information not available",
+     "count": 174
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 151
+    }
+   ],
+   "faults": {
+    "source": "CompCat",
+    "records": 3511,
+    "top": [
+     {
+      "label": "Performance",
+      "count": 398
+     },
+     {
+      "label": "Power/battery",
+      "count": 316
+     },
+     {
+      "label": "Configuration",
+      "count": 295
+     }
+    ]
+   }
+  },
+  "Large home electrical": {
+   "records": 13244,
+   "fixed": 6960,
+   "repairable": 2635,
+   "end_of_life": 3284,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 407
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 272
+    },
+    {
+     "label": "Repair information not available",
+     "count": 247
+    }
+   ],
+   "faults": null
+  },
+  "Misc": {
+   "records": 1071,
+   "fixed": 619,
+   "repairable": 175,
+   "end_of_life": 244,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 23
+    },
+    {
+     "label": "Product too worn out",
+     "count": 17
+    },
+    {
+     "label": "Repair information not available",
+     "count": 12
+    }
+   ],
+   "faults": null
+  },
+  "Mobile": {
+   "records": 6290,
+   "fixed": 3552,
+   "repairable": 1547,
+   "end_of_life": 962,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 88
+    },
+    {
+     "label": "Repair information not available",
+     "count": 70
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 58
+    }
+   ],
+   "faults": {
+    "source": "MobiFix",
+    "records": 1916,
+    "top": [
+     {
+      "label": "Screen",
+      "count": 630
+     },
+     {
+      "label": "Power/battery",
+      "count": 233
+     },
+     {
+      "label": "USB/charging port",
+      "count": 88
+     }
+    ]
+   }
+  },
+  "Musical instrument": {
+   "records": 1383,
+   "fixed": 824,
+   "repairable": 302,
+   "end_of_life": 221,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 23
+    },
+    {
+     "label": "Repair information not available",
+     "count": 23
+    },
+    {
+     "label": "Product too worn out",
+     "count": 17
+    }
+   ],
+   "faults": null
+  },
+  "PC accessory": {
+   "records": 2562,
+   "fixed": 1326,
+   "repairable": 484,
+   "end_of_life": 629,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 63
+    },
+    {
+     "label": "Repair information not available",
+     "count": 62
+    },
+    {
+     "label": "No way to open product",
+     "count": 27
+    }
+   ],
+   "faults": null
+  },
+  "Paper shredder": {
+   "records": 2329,
+   "fixed": 1440,
+   "repairable": 193,
+   "end_of_life": 638,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 133
+    },
+    {
+     "label": "Product too worn out",
+     "count": 93
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 53
+    }
+   ],
+   "faults": null
+  },
+  "Portable radio": {
+   "records": 18395,
+   "fixed": 10008,
+   "repairable": 3019,
+   "end_of_life": 4786,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 676
+    },
+    {
+     "label": "Repair information not available",
+     "count": 493
+    },
+    {
+     "label": "Product too worn out",
+     "count": 364
+    }
+   ],
+   "faults": null
+  },
+  "Power tool": {
+   "records": 28291,
+   "fixed": 15605,
+   "repairable": 4745,
+   "end_of_life": 7389,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 918
+    },
+    {
+     "label": "Product too worn out",
+     "count": 781
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 691
+    }
+   ],
+   "faults": null
+  },
+  "Printer/scanner": {
+   "records": 7269,
+   "fixed": 2964,
+   "repairable": 1526,
+   "end_of_life": 2543,
+   "top_barriers": [
+    {
+     "label": "Repair information not available",
+     "count": 301
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 208
+    },
+    {
+     "label": "Product too worn out",
+     "count": 146
+    }
+   ],
+   "faults": null
+  },
+  "Projector": {
+   "records": 1657,
+   "fixed": 888,
+   "repairable": 346,
+   "end_of_life": 375,
+   "top_barriers": [
+    {
+     "label": "Repair information not available",
+     "count": 55
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 42
+    },
+    {
+     "label": "Product too worn out",
+     "count": 22
+    }
+   ],
+   "faults": null
+  },
+  "Sewing machine": {
+   "records": 16383,
+   "fixed": 11564,
+   "repairable": 2238,
+   "end_of_life": 2076,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 342
+    },
+    {
+     "label": "Repair information not available",
+     "count": 283
+    },
+    {
+     "label": "Product too worn out",
+     "count": 198
+    }
+   ],
+   "faults": null
+  },
+  "Small home electrical": {
+   "records": 23853,
+   "fixed": 12959,
+   "repairable": 3544,
+   "end_of_life": 6343,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 789
+    },
+    {
+     "label": "Product too worn out",
+     "count": 747
+    },
+    {
+     "label": "Repair information not available",
+     "count": 505
+    }
+   ],
+   "faults": null
+  },
+  "Small kitchen item": {
+   "records": 19470,
+   "fixed": 9872,
+   "repairable": 3317,
+   "end_of_life": 5814,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 761
+    },
+    {
+     "label": "Product too worn out",
+     "count": 445
+    },
+    {
+     "label": "Spare parts too expensive",
+     "count": 403
+    }
+   ],
+   "faults": null
+  },
+  "TV and gaming-related accessories": {
+   "records": 7252,
+   "fixed": 3426,
+   "repairable": 1264,
+   "end_of_life": 2278,
+   "top_barriers": [
+    {
+     "label": "Repair information not available",
+     "count": 288
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 285
+    },
+    {
+     "label": "Product too worn out",
+     "count": 196
+    }
+   ],
+   "faults": null
+  },
+  "Tablet": {
+   "records": 4689,
+   "fixed": 2024,
+   "repairable": 1301,
+   "end_of_life": 1182,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 89
+    },
+    {
+     "label": "Repair information not available",
+     "count": 85
+    },
+    {
+     "label": "No way to open product",
+     "count": 70
+    }
+   ],
+   "faults": {
+    "source": "TabiCat",
+    "records": 647,
+    "top": [
+     {
+      "label": "Poor data",
+      "count": 131
+     },
+     {
+      "label": "Screen",
+      "count": 110
+     },
+     {
+      "label": "Power/battery",
+      "count": 108
+     }
+    ]
+   }
+  },
+  "Toaster": {
+   "records": 10327,
+   "fixed": 5150,
+   "repairable": 1228,
+   "end_of_life": 3602,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 596
+    },
+    {
+     "label": "Product too worn out",
+     "count": 302
+    },
+    {
+     "label": "No way to open product",
+     "count": 254
+    }
+   ],
+   "faults": null
+  },
+  "Toy": {
+   "records": 8544,
+   "fixed": 5101,
+   "repairable": 1367,
+   "end_of_life": 1877,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 256
+    },
+    {
+     "label": "Repair information not available",
+     "count": 177
+    },
+    {
+     "label": "No way to open product",
+     "count": 158
+    }
+   ],
+   "faults": null
+  },
+  "Vacuum": {
+   "records": 34840,
+   "fixed": 19959,
+   "repairable": 6322,
+   "end_of_life": 7778,
+   "top_barriers": [
+    {
+     "label": "Spare parts too expensive",
+     "count": 811
+    },
+    {
+     "label": "Spare parts not available",
+     "count": 742
+    },
+    {
+     "label": "Product too worn out",
+     "count": 720
+    }
+   ],
+   "faults": null
+  },
+  "Watch/clock": {
+   "records": 14738,
+   "fixed": 8926,
+   "repairable": 2326,
+   "end_of_life": 2929,
+   "top_barriers": [
+    {
+     "label": "Spare parts not available",
+     "count": 345
+    },
+    {
+     "label": "Product too worn out",
+     "count": 216
+    },
+    {
+     "label": "Repair information not available",
+     "count": 200
+    }
+   ],
+   "faults": null
+  }
+ }
+}

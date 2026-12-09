@@ -34,6 +34,9 @@ const ALWAYS_GATED_RULES = new Set([
   'aria-valid-attr-value',
 ]);
 
+const FIXTURE_GUIDE_TITLE = /HP ProBook 430 G2 Battery Replacement/;
+const FIXTURE_GUIDE_URL = 'https://www.ifixit.com/Guide/Example/101';
+
 async function seriousViolations(page: Page) {
   // Neutralize animations so results are deterministic (mirrors www/docs).
   await page.addStyleTag({
@@ -143,6 +146,118 @@ test.describe('Accessibility', () => {
     await reachProductsPage(page);
     await openSeededProductFromProductsPage(page);
     expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  // The repair card loads after the page, so the scan above can miss it.
+  test('the loaded repair card has nested headings and phone-sized guide links @cross-browser', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await reachProductsPage(page);
+    await openSeededProductFromProductsPage(page);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'Repair and reuse', level: 2 })).toBeVisible();
+    const search = main.getByRole('link', { name: /Search iFixit for/ });
+    await expect(search).toBeVisible({ timeout: 15_000 });
+    expect(await search.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(
+      44,
+    );
+    await expect(
+      main.getByRole('heading', { name: 'Repair guides on iFixit', level: 3 }),
+    ).toBeVisible();
+    if (['localhost', '127.0.0.1'].includes(new URL(page.url()).hostname)) {
+      // The local Compose stack provides a fixed upstream response.
+      const guide = main.getByRole('link', { name: FIXTURE_GUIDE_TITLE });
+      await expect(guide).toBeVisible();
+      await expect(guide).toHaveAttribute('href', FIXTURE_GUIDE_URL);
+      expect(
+        await guide.evaluate((el) => el.getBoundingClientRect().height),
+      ).toBeGreaterThanOrEqual(44);
+    }
+    // The seeded laptop's type matches an Open Repair category with end-of-life barriers.
+    await expect(
+      main.getByRole('heading', { name: 'Reasons given most often for end of life', level: 4 }),
+    ).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test('repair outcomes load during an iFixit outage and keyboard retry reaches the guide @cross-browser', async ({
+    page,
+  }) => {
+    const firstSearch = Promise.withResolvers<void>();
+    const retrySearch = Promise.withResolvers<void>();
+    let searchAttempts = 0;
+    await page.route('**/repair-guides', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const attempt = ++searchAttempts;
+      const unavailable = attempt === 1;
+      if (unavailable) await firstSearch.promise;
+      if (attempt === 2) await retrySearch.promise;
+      await route.fulfill({
+        headers: {
+          'access-control-allow-origin': new URL(page.url()).origin,
+          'access-control-allow-credentials': 'true',
+        },
+        json: {
+          query: 'HP ProBook 430 G2',
+          search_url: 'https://www.ifixit.com/Search?query=HP+ProBook+430+G2',
+          status: unavailable ? 'unavailable' : 'available',
+          guides: unavailable
+            ? []
+            : [
+                {
+                  title: 'HP ProBook 430 G2 Battery Replacement',
+                  url: FIXTURE_GUIDE_URL,
+                  author: 'E2E fixture',
+                  difficulty: null,
+                  device: 'HP ProBook 430 G2',
+                },
+              ],
+          source: {
+            name: 'iFixit',
+            publisher: 'iFixit and the guide authors',
+            url: 'https://www.ifixit.com',
+            licence: 'CC BY-NC-SA 3.0',
+            licence_url: 'https://creativecommons.org/licenses/by-nc-sa/3.0/',
+            version: null,
+          },
+        },
+      });
+    });
+
+    const main = page.getByRole('main');
+    try {
+      await reachProductsPage(page);
+      await openSeededProductFromProductsPage(page);
+      await expect.poll(() => searchAttempts).toBe(1);
+      await expect(
+        main.getByRole('heading', { name: 'Reasons given most often for end of life', level: 4 }),
+      ).toBeVisible();
+    } finally {
+      firstSearch.resolve();
+    }
+
+    const retry = main.getByRole('button', { name: 'Retry iFixit' });
+    await expect(retry).toBeVisible();
+    await retry.focus();
+    try {
+      await page.keyboard.press('Enter');
+      await expect.poll(() => searchAttempts).toBe(2);
+      await expect(retry).toHaveAttribute('aria-busy', 'true');
+      await expect(retry).not.toHaveJSProperty('disabled', true);
+      await expect(retry).toBeFocused();
+    } finally {
+      retrySearch.resolve();
+    }
+
+    await expect(main.getByTestId('repair-guides-status')).toHaveText(
+      'Found 1 matching iFixit guide.',
+    );
+    await expect(
+      main.getByRole('heading', { name: 'Repair guides on iFixit', level: 3 }),
+    ).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(main.getByRole('link', { name: FIXTURE_GUIDE_TITLE })).toBeFocused();
   });
 
   // Authenticated: the preferences radios (theme, profile visibility) render as
