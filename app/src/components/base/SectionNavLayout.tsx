@@ -141,32 +141,20 @@ export function SectionNavLayout({
   onPressSection: (key: SectionKey) => void;
   children: ReactNode;
 }) {
-  if (isLg) {
-    return (
-      <View style={{ flex: 1, flexDirection: 'row' }}>
-        <View testID="section-nav-outline" style={{ width: 200, padding: 16 }}>
-          <SectionNav
-            sections={navSections}
-            activeKey={activeKey}
-            onPress={onPressSection}
-            orientation="outline"
-          />
-        </View>
-        <View style={{ flex: 1 }}>{children}</View>
-      </View>
-    );
-  }
   return (
-    <View style={{ flex: 1 }}>
-      <View testID="section-nav-chips">
+    <View style={{ flex: 1, flexDirection: isLg ? 'row' : 'column' }}>
+      <View
+        testID={isLg ? 'section-nav-outline' : 'section-nav-chips'}
+        style={isLg ? { width: 200, padding: 16 } : undefined}
+      >
         <SectionNav
           sections={navSections}
           activeKey={activeKey}
           onPress={onPressSection}
-          orientation="chips"
+          orientation={isLg ? 'outline' : 'chips'}
         />
       </View>
-      {children}
+      <View style={{ flex: 1 }}>{children}</View>
     </View>
   );
 }

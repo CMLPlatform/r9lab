@@ -120,6 +120,31 @@ test.describe('Product gallery (e2e)', { tag: '@cross-browser' }, () => {
     await expect(page.getByRole('button', { name: 'View iPhone 12 3' })).toBeVisible();
   });
 
+  test('shows the saved caption below the enlarged photo as the selection changes', async ({
+    page,
+  }) => {
+    await mockGalleryProductApi(page);
+    await reachProductsPage(page);
+    await openProductByNameFromProductsPage(page, 'iPhone 12');
+    await openGalleryLightbox(page);
+
+    const dialog = page.getByRole('dialog', { name: 'Image gallery' });
+    const firstCaption = dialog.getByText('Front view', { exact: true });
+    await expect(firstCaption).toBeVisible();
+    const photo = await dialog.getByTestId('lightbox-pager').boundingBox();
+    const caption = await firstCaption.boundingBox();
+    if (!(caption && photo)) throw new Error('Expected the caption and photo to be visible');
+    expect(caption.y).toBeGreaterThanOrEqual(photo.y + photo.height - 1);
+
+    await dialog.getByRole('button', { name: 'Next image' }).click();
+    await expect(dialog.getByText('Back view', { exact: true })).toBeVisible();
+    await expect(firstCaption).toHaveCount(0);
+    await page.keyboard.press('ArrowRight');
+    await expect(dialog.getByText('3 / 3')).toBeVisible();
+    await expect(dialog.getByText('Back view', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('iPhone 12 3', { exact: true })).toHaveCount(0);
+  });
+
   test('opens and closes lightbox from product page', async ({ page }) => {
     await mockGalleryProductApi(page);
     await reachProductsPage(page);
@@ -145,6 +170,31 @@ test.describe('Product gallery (e2e)', { tag: '@cross-browser' }, () => {
   });
 });
 
+test('keeps the selected photo open when the section navigation changes layout', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 740 });
+  await mockGalleryProductApi(page);
+  await reachProductsPage(page);
+  await openProductByNameFromProductsPage(page, 'iPhone 12');
+  await openGalleryLightbox(page);
+
+  const dialog = page.getByRole('dialog', { name: 'Image gallery' });
+  await dialog.getByRole('button', { name: 'Next image' }).click();
+  const caption = dialog.getByText('Back view', { exact: true });
+  await expect(caption).toBeVisible();
+  async function checkLayout(width: number, navigation: 'chips' | 'outline') {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(page.getByTestId(`section-nav-${navigation}`)).toBeAttached();
+    await expect(caption).toBeVisible();
+    await expect
+      .poll(() => dialog.getByTestId('lightbox-pager').evaluate((pager) => pager.scrollLeft))
+      .toBe(width);
+  }
+  await checkLayout(900, 'chips');
+  await checkLayout(1100, 'outline');
+});
+
 test('the description follows a horizontal scroll in the gallery', async ({ page }) => {
   await mockGalleryProductApi(page);
   await reachProductsPage(page);
@@ -157,4 +207,18 @@ test('the description follows a horizontal scroll in the gallery', async ({ page
   await page.mouse.wheel(photoWidth, 0);
   await expect(page.getByText('Back view', { exact: true })).toBeVisible();
   await expect(page.getByText('Front view', { exact: true })).toHaveCount(0);
+});
+
+test('the lightbox caption follows trackpad paging', async ({ page }) => {
+  await mockGalleryProductApi(page);
+  await reachProductsPage(page);
+  await openProductByNameFromProductsPage(page, 'iPhone 12');
+  await openGalleryLightbox(page);
+
+  const dialog = page.getByRole('dialog', { name: 'Image gallery' });
+  const pager = dialog.getByTestId('lightbox-pager');
+  await pager.hover();
+  await page.mouse.wheel(await pager.evaluate((list) => list.clientWidth), 0);
+  await expect(dialog.getByText('2 / 3')).toBeVisible();
+  await expect(dialog.getByText('Back view', { exact: true })).toBeVisible();
 });

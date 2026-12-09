@@ -21,7 +21,6 @@ test.setTimeout(60_000);
 
 const SEEDED_PRODUCT_NAME_PATTERN = /^(HP ProBook 430 G2|iPhone 12)$/;
 const PRODUCT_DETAIL_URL_PATTERN = /products\/\d+/;
-const PRODUCT_DETAIL_API_PATH = /^\/v1\/products\/\d+$/;
 const PRODUCTS_LIST_URL_PATTERN = /\/products$|\/products\?/;
 // The header back affordance is a Pressable (accessibilityRole="button", label "Go back"),
 // not a link; see HeaderBackButton.
@@ -443,25 +442,30 @@ test.describe('Product detail: components', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.route(
-      (url) => PRODUCT_DETAIL_API_PATH.test(url.pathname),
-      async (route) => {
-        const response = await route.fetch();
-        const product = await response.json();
-        const components = Array.from({ length: 9 }, (_, index) => ({
-          id: 8_000 + index,
-          name: `Direct test part ${index + 1}`,
-          parent_id: product.id,
-          amount_in_parent: 1,
-          version: 1,
-        }));
-        await route.fulfill({ response, json: { ...product, components } });
-      },
+    const components = Array.from({ length: 10 }, (_, index) => ({
+      id: 8_000 + index,
+      name: `Direct test part ${index + 1}`,
+      parent_id: 1,
+      amount_in_parent: 1,
+      version: 1,
+    }));
+    await page.route('**/v1/products/1', (route) =>
+      route.fulfill({ json: { id: 1, name: 'Test assembly', version: 1, components } }),
     );
-    await reachProductsPage(page);
-    await openSeededProductFromProductsPage(page);
+    await page.route('**/v1/components/8008', (route) =>
+      route.fulfill({
+        json: {
+          ...components[8],
+          components: [
+            { id: 9_001, parent_id: 8_008, name: 'Retaining clip', amount_in_parent: 1 },
+          ],
+        },
+      }),
+    );
+    await page.goto('/products/1');
     const finder = page.getByRole('textbox', { name: 'Find direct components' });
-    const last = page.getByRole('link', { name: 'Direct test part 9', exact: true });
+    const last = page.getByRole('link', { name: 'Direct test part 9' });
+    const child = page.getByRole('link', { name: 'Retaining clip' });
 
     await expect(last).toHaveCount(0);
     await finder.fill('part 9');
@@ -472,7 +476,29 @@ test.describe('Product detail: components', () => {
     await expect(finder).toBeFocused();
     await expect(last).toHaveCount(0);
     await page.keyboard.type('part 9');
-    await expect(last).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Show components of Direct test part 9' })
+      .press('Enter');
+    await expect(child).toBeVisible();
+    await finder.fill('retaining clip');
+    await expect(page.getByText('No direct components match')).toBeVisible();
+    await expect(last).toBeHidden();
+    await expect(child).toBeHidden();
+    await finder.fill('part 9');
+    await expect(child).toBeVisible();
+
+    await finder.fill('part');
+    await page
+      .getByRole('button', { name: 'Hide components of Direct test part 9' })
+      .press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Direct test part 10' })).toBeFocused();
+    await finder.fill('part 9');
+    await finder.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(last).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/components\/8008$/);
   });
 
   test('adding a component links it to the parent product', async ({ page }) => {

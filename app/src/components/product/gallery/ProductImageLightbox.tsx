@@ -12,9 +12,11 @@ import {
 } from 'react';
 import {
   type GestureResponderEvent,
+  type LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -27,6 +29,7 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDebouncedCallback } from 'use-debounce';
 import { AppText } from '@/components/base/AppText';
 import { Icon } from '@/components/base/Icon';
 import ImagePlaceholder from '@/components/base/ImagePlaceholder';
@@ -93,6 +96,11 @@ export function ProductImageLightbox({
   const reduceMotion = useReducedMotion();
   // Reactive: a non-subscribing read measured against the pre-rotation screen.
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const [photoHeight, setPhotoHeight] = useState(screenHeight);
+  const measurePhotoArea = useCallback(
+    (event: LayoutChangeEvent) => setPhotoHeight(event.nativeEvent.layout.height),
+    [],
+  );
   const [isZoomed, setIsZoomed] = useState(false);
   const scrollRef = useRef<ScrollableListHandle | null>(null);
   const targetIndexRef = useRef(startIndex);
@@ -103,6 +111,7 @@ export function ProductImageLightbox({
   const isTouchWeb =
     isWeb && typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const index = startIndex;
+  const caption = items[index]?.image.description.trim();
 
   const { mounted, progress, fadeStyle } = useModalPresence(visible, LIGHTBOX_TIMING);
   // The backdrop and controls fade; only the photo grows, so the edges never show through.
@@ -117,15 +126,16 @@ export function ProductImageLightbox({
 
   const scrollToIndex = useCallback(
     (nextIndex: number, animated: boolean) => {
-      scrollListToIndex(scrollRef.current, nextIndex, screenWidth, animated);
+      scrollListToIndex(scrollRef.current, nextIndex, screenWidth, animated && !reduceMotion);
     },
-    [screenWidth],
+    [screenWidth, reduceMotion],
   );
 
   const setActiveIndex = useCallback(
     (nextIndex: number, animated: boolean) => {
       const clampedIndex = clampIndex(nextIndex);
       targetIndexRef.current = clampedIndex;
+      dragStartIndexRef.current = clampedIndex;
       onIndexChange(clampedIndex);
       scrollToIndex(clampedIndex, animated);
     },
@@ -153,6 +163,7 @@ export function ProductImageLightbox({
 
   // +/-/0 is the keyboard route to zoom (WCAG 2.1.1).
   const handleWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'ArrowLeft') {
       navigateBy(-1);
     } else if (event.key === 'ArrowRight') {
@@ -168,19 +179,19 @@ export function ProductImageLightbox({
     }
   });
 
-  useEffect(() => {
-    if (!visible) return;
+  const openingIndex = useEffectEvent(() => {
     targetIndexRef.current = startIndex;
     dragStartIndexRef.current = startIndex;
-    onIndexChange(startIndex);
-    const timer = setTimeout(() => {
-      scrollToIndex(startIndex, false);
-    }, 50);
-    if (timer && typeof timer === 'object' && 'unref' in timer) {
-      (timer as { unref(): void }).unref();
-    }
-    return () => clearTimeout(timer);
-  }, [onIndexChange, scrollToIndex, startIndex, visible]);
+    return startIndex;
+  });
+
+  // Reopening or rotating needs an immediate alignment. A selection made inside
+  // the lightbox already scrolls itself and must be allowed to finish its slide.
+  useEffect(() => {
+    if (!visible) return;
+    const frame = requestAnimationFrame(() => scrollToIndex(openingIndex(), false));
+    return () => cancelAnimationFrame(frame);
+  }, [visible, scrollToIndex]);
 
   useEffect(() => {
     if (!(visible && isWeb)) return;
@@ -215,11 +226,21 @@ export function ProductImageLightbox({
         }
       }
 
-      targetIndexRef.current = roundedIndex;
-      onIndexChange(roundedIndex);
+      if (targetIndexRef.current !== roundedIndex) {
+        targetIndexRef.current = roundedIndex;
+        dragStartIndexRef.current = roundedIndex;
+        onIndexChange(roundedIndex);
+      }
     },
     [clampIndex, isWeb, isZoomed, onIndexChange, screenWidth, setActiveIndex],
   );
+
+  // React Native Web reports trackpad paging through onScroll.
+  const settleWebScroll = useDebouncedCallback(handleScrollEnd, 120);
+  useEffect(() => {
+    if (!visible) settleWebScroll.cancel();
+    return () => settleWebScroll.cancel();
+  }, [settleWebScroll, visible]);
 
   const handleTouchStart = useCallback(
     (event: GestureResponderEvent) => {
@@ -256,7 +277,7 @@ export function ProductImageLightbox({
         originalUri={item.originalUrl}
         altText={galleryItemAltText(item, itemIndex, items.length, fallbackLabel)}
         screenWidth={screenWidth}
-        screenHeight={screenHeight}
+        photoHeight={photoHeight}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         setIsZoomed={setIsZoomed}
@@ -269,7 +290,7 @@ export function ProductImageLightbox({
       items,
       fallbackLabel,
       screenWidth,
-      screenHeight,
+      photoHeight,
       handleTouchStart,
       handleTouchEnd,
       navigateBy,
@@ -312,11 +333,12 @@ export function ProductImageLightbox({
             <Icon name="x" size={28} color={theme.tokens.text.onMedia} />
           </Pressable>
 
-          <Animated.View style={[styles.list, photoStyle]}>
+          <Animated.View style={[styles.list, photoStyle]} onLayout={measurePhotoArea}>
             <GalleryFlatList
               ref={setScrollRef}
               testID="lightbox-pager"
               data={items}
+              initialScrollIndex={index}
               horizontal
               pagingEnabled
               disableIntervalMomentum={true}
@@ -329,6 +351,7 @@ export function ProductImageLightbox({
               showsHorizontalScrollIndicator={false}
               keyExtractor={galleryItemKeyExtractor}
               getItemLayout={getItemLayout}
+              onScroll={isWeb && !isTouchWeb ? settleWebScroll : undefined}
               onScrollBeginDrag={handleScrollBeginDrag}
               onScrollEndDrag={handleScrollEnd}
               onMomentumScrollEnd={handleScrollEnd}
@@ -336,45 +359,67 @@ export function ProductImageLightbox({
             />
           </Animated.View>
 
-          {items.length > 1 ? (
-            <View className="absolute bottom-10 w-full items-center">
-              <View className="flex-row items-center rounded-xl px-4 py-2" style={styles.footerBar}>
-                {/* NOTE: the one place a disabled control fades instead of taking the muted
+          {caption || items.length > 1 ? (
+            <View
+              className="w-full items-center px-4 pt-2"
+              style={{ paddingBottom: Math.max(insets.bottom, 8) }}
+            >
+              {caption ? (
+                <ScrollView
+                  key={items[index].key}
+                  className="w-full max-w-2xl grow-0"
+                  style={{ maxHeight: screenHeight * 0.25 }}
+                >
+                  <AppText
+                    variant="caption"
+                    selectable
+                    className="self-center py-1"
+                    style={{ color: theme.tokens.text.onMedia }}
+                  >
+                    {caption}
+                  </AppText>
+                </ScrollView>
+              ) : null}
+              {items.length > 1 ? (
+                <View className="flex-row items-center px-4">
+                  {/* NOTE: the one place a disabled control fades instead of taking the muted
                     fill: these chevrons sit bare on the photo's dark bar, where a muted
                     fill would read as a lit button. The disabled state still reaches
                     assistive tech through `disabled`. */}
-                <Pressable
-                  onPress={goPrev}
-                  hitSlop={15}
-                  className={cn('p-2', index === 0 && 'opacity-30')}
-                  style={chevronPressableStyle}
-                  disabled={index === 0}
-                  accessibilityRole="button"
-                  accessibilityLabel="Previous image"
-                >
-                  <Icon name="chevron-left" size={32} color={theme.tokens.text.onMedia} />
-                </Pressable>
+                  <Pressable
+                    onPress={goPrev}
+                    hitSlop={15}
+                    className={cn('p-2', index === 0 && 'opacity-30')}
+                    style={chevronPressableStyle}
+                    disabled={index === 0}
+                    accessibilityRole="button"
+                    accessibilityLabel="Previous image"
+                  >
+                    <Icon name="chevron-left" size={32} color={theme.tokens.text.onMedia} />
+                  </Pressable>
 
-                <AppText
-                  variant="data"
-                  className="mx-5 min-w-[60px] text-center"
-                  style={{ color: theme.tokens.text.onMedia }}
-                >
-                  {index + 1} / {items.length}
-                </AppText>
+                  <AppText
+                    variant="data"
+                    aria-live="polite"
+                    className="mx-5 min-w-[60px] text-center"
+                    style={{ color: theme.tokens.text.onMedia }}
+                  >
+                    {index + 1} / {items.length}
+                  </AppText>
 
-                <Pressable
-                  onPress={goNext}
-                  hitSlop={15}
-                  className={cn('p-2', index === items.length - 1 && 'opacity-30')}
-                  style={chevronPressableStyle}
-                  disabled={index === items.length - 1}
-                  accessibilityRole="button"
-                  accessibilityLabel="Next image"
-                >
-                  <Icon name="chevron-right" size={32} color={theme.tokens.text.onMedia} />
-                </Pressable>
-              </View>
+                  <Pressable
+                    onPress={goNext}
+                    hitSlop={15}
+                    className={cn('p-2', index === items.length - 1 && 'opacity-30')}
+                    style={chevronPressableStyle}
+                    disabled={index === items.length - 1}
+                    accessibilityRole="button"
+                    accessibilityLabel="Next image"
+                  >
+                    <Icon name="chevron-right" size={32} color={theme.tokens.text.onMedia} />
+                  </Pressable>
+                </View>
+              ) : null}
             </View>
           ) : null}
         </Animated.View>
@@ -391,7 +436,7 @@ const LightboxSlide = memo(function LightboxSlide({
   originalUri,
   altText,
   screenWidth,
-  screenHeight,
+  photoHeight,
   onTouchStart,
   onTouchEnd,
   setIsZoomed,
@@ -403,7 +448,7 @@ const LightboxSlide = memo(function LightboxSlide({
   originalUri: string | null;
   altText: string;
   screenWidth: number;
-  screenHeight: number;
+  photoHeight: number;
   onTouchStart: (event: GestureResponderEvent) => void;
   onTouchEnd: (event: GestureResponderEvent) => void;
   setIsZoomed: Dispatch<SetStateAction<boolean>>;
@@ -438,10 +483,11 @@ const LightboxSlide = memo(function LightboxSlide({
 
   return (
     <View
+      aria-hidden={!active}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
       className="justify-center items-center"
-      style={{ width: screenWidth, height: screenHeight }}
+      style={{ width: screenWidth, height: photoHeight }}
     >
       {shownUri ? (
         <ZoomableImage
@@ -454,7 +500,7 @@ const LightboxSlide = memo(function LightboxSlide({
           zoomRef={zoomRef}
         />
       ) : (
-        <ImagePlaceholder width={screenWidth} height={screenHeight} borderRadius={0} />
+        <ImagePlaceholder width={screenWidth} height={photoHeight} borderRadius={0} />
       )}
     </View>
   );
@@ -469,7 +515,8 @@ const createStyles = memoizeByTheme((theme: AppTheme) =>
     },
     root: {
       flex: 1,
-      backgroundColor: theme.tokens.overlay.media,
+      // An opaque backdrop keeps the inline photo and its caption from showing through.
+      backgroundColor: theme.colors.scrim,
     },
     // Only the dynamic background color; static layout moved to className.
     closeButton: {
@@ -478,9 +525,6 @@ const createStyles = memoizeByTheme((theme: AppTheme) =>
     // GalleryFlatList wraps gesture-handler's FlatList, which ignores className.
     list: {
       flex: 1,
-    },
-    footerBar: {
-      backgroundColor: theme.tokens.overlay.media,
     },
   }),
 );

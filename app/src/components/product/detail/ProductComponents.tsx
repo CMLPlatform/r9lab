@@ -2,18 +2,17 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { type TextInput, View } from 'react-native';
-import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
+import { LayoutAnimationConfig } from 'react-native-reanimated';
 import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { DisclosureRow } from '@/components/base/DisclosureRow';
 import { useDialog } from '@/components/base/dialogContext';
-import { FADE_ENTER, FADE_EXIT, ROW_MOVE } from '@/components/base/motion';
 import { Searchbar } from '@/components/base/Searchbar';
 import { totalComponentWeight } from '@/features/products/componentWeight';
 import { componentTreeQueryOptions, useSaveProductMutation } from '@/features/products/queries';
 import { newProduct } from '@/services/api/products';
 import { createRequestId } from '@/services/api/request';
-import { entityLabel, type Product } from '@/types/Product';
+import { componentDisplayName, entityLabel, type Product } from '@/types/Product';
 import { getErrorMessage } from '@/utils/errors';
 import { ComponentRow } from './ComponentRow';
 
@@ -136,12 +135,12 @@ export default function ProductComponents({ product, editMode, canEdit }: Props)
   const term = showSearch ? query.trim().toLowerCase() : '';
   const unfilteredCount = collapsible && !expanded ? VISIBLE_WHEN_COLLAPSED : components.length;
   const matches = term
-    ? new Set(components.filter((component) => component.name.toLowerCase().includes(term)))
+    ? new Set(
+        components.filter((component) =>
+          componentDisplayName(component).toLowerCase().includes(term),
+        ),
+      )
     : undefined;
-  // Keep the unfiltered rows mounted, including any open disclosures inside them.
-  const rows = components.filter(
-    (component, index) => index < unfilteredCount || matches?.has(component),
-  );
   const hiddenCount = components.length - unfilteredCount;
 
   return (
@@ -158,24 +157,15 @@ export default function ProductComponents({ product, editMode, canEdit }: Props)
       <LayoutAnimationConfig skipEntering skipExiting>
         {/* A list on the web too, so a screen reader says how many rows there are. */}
         <View role="list">
-          {rows.map((component) => (
-            // Always the same wrapper, so a row keeps its identity (and its expanded
-            // state) when "Show more" changes which rows are past the fold. Rows
-            // added or revealed fade in; the rest slide to make room.
-            <Animated.View
+          {components.map((component, index) => (
+            <ComponentRow
               key={component.id}
-              role="listitem"
-              style={matches && !matches.has(component) ? { display: 'none' } : undefined}
-              entering={FADE_ENTER}
-              exiting={FADE_EXIT}
-              layout={ROW_MOVE}
-            >
-              <ComponentRow
-                component={component}
-                enabled={!editMode}
-                onDuplicate={editMode && canEdit ? () => duplicate(component) : undefined}
-              />
-            </Animated.View>
+              component={component}
+              visible={matches ? matches.has(component) : index < unfilteredCount}
+              animateListChanges={!term}
+              enabled={!editMode}
+              onDuplicate={editMode && canEdit ? () => duplicate(component) : undefined}
+            />
           ))}
         </View>
       </LayoutAnimationConfig>

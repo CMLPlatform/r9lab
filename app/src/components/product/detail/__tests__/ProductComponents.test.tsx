@@ -151,6 +151,8 @@ describe('ProductComponents', () => {
       expect(screen.queryByText(SHOW_MORE_PATTERN)).toBeNull();
       expect(screen.queryByText('Show fewer components')).toBeNull();
 
+      await fireEvent.press(screen.getByLabelText('Show components of Part 9'));
+      expect(screen.getByText('Steel ball')).toBeOnTheScreen();
       await fireEvent.changeText(finder, 'Steel ball');
       expect(screen.getByText('No direct components match')).toBeOnTheScreen();
       await fireEvent.press(screen.getByRole('button', { name: 'Clear search' }));
@@ -160,11 +162,32 @@ describe('ProductComponents', () => {
       else expect(screen.queryByText('Part 9')).toBeNull();
 
       await fireEvent.changeText(finder, 'Part 9');
+      expect(screen.getByLabelText('Hide components of Part 9')).toBeOnTheScreen();
+      expect(screen.getByText('Steel ball')).toBeOnTheScreen();
       await screen.rerender(view(true));
       expect(screen.queryByLabelText('Find direct components')).toBeNull();
       expect(screen.getByLabelText('Duplicate Part 1')).toBeOnTheScreen();
     },
   );
+
+  it('finds an unnamed component by its displayed name', async () => {
+    const components = Array.from({ length: 9 }, (_, i) => ({
+      ...baseProduct,
+      id: i + 2,
+      name: i === 8 ? '' : `Part ${i + 1}`,
+    }));
+    await renderWithProviders(
+      <ProductComponents
+        product={{ ...baseProduct, components }}
+        editMode={false}
+        canEdit={false}
+      />,
+      { withDialog: true },
+    );
+    await fireEvent.changeText(screen.getByLabelText('Find direct components'), 'unnamed');
+    expect(screen.getByText('1 direct component matches')).toBeOnTheScreen();
+    expect(screen.getByText('Unnamed component')).toBeOnTheScreen();
+  });
 
   it('searches names regardless of cached types and restores the open branch without other requests', async () => {
     const components = Array.from({ length: 9 }, (_, i) => ({
