@@ -1,6 +1,15 @@
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, type View } from 'react-native';
 import { MIN_TAP_TARGET } from '@/constants';
 import { getFloatingPosition } from '@/utils/platformLayout';
+
+// A clear button disappears on press. Keep keyboard and screen-reader focus on its trigger.
+export function focusFilterTrigger(trigger: View | null) {
+  if (!trigger) return;
+  if (Platform.OS === 'web') trigger.focus();
+  else AccessibilityInfo.sendAccessibilityEvent(trigger, 'focus');
+}
+
+export type ProductCreationState = 'guest' | 'unverified' | 'verified';
 
 export const PRODUCTS_DATE_PRESETS = [
   { label: 'Last 7d', days: 7 },

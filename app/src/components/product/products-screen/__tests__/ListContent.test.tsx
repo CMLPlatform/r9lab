@@ -28,6 +28,7 @@ function renderList({
   isFiltered = false,
   searchQuery = '',
   hasError = false,
+  creationState = 'verified',
 }: {
   isFetchingNextPage?: boolean;
   hasNextPage?: boolean;
@@ -40,6 +41,7 @@ function renderList({
   isFiltered?: boolean;
   searchQuery?: string;
   hasError?: boolean;
+  creationState?: 'verified' | 'unverified' | 'guest';
 } = {}) {
   return renderWithProviders(
     <ProductsListContent
@@ -53,7 +55,7 @@ function renderList({
       hasNextPage={hasNextPage}
       searchQuery={searchQuery}
       isFiltered={isFiltered}
-      isAuthenticated
+      creationState={creationState}
       hasError={hasError}
       onScroll={undefined}
       onRefresh={onRefresh}
@@ -315,6 +317,14 @@ describe('ProductsListContent empty state', () => {
     await renderList({ products: [], total: 0 });
     expect(
       screen.getByText('No products yet. Tap the New product button to add the first one.'),
+    ).toBeOnTheScreen();
+  });
+
+  it('directs an unverified contributor to verify their email before adding a product', async () => {
+    await renderList({ products: [], total: 0, creationState: 'unverified' });
+
+    expect(
+      screen.getByText('No products yet. Verify your email to add a product.'),
     ).toBeOnTheScreen();
   });
 

@@ -3,7 +3,11 @@ import { ErrorState } from '@/components/base/ErrorState';
 import { Fab } from '@/components/base/Fab';
 import { BOTTOM_NAV_CLEARANCE, useBottomNavVisible } from '@/components/base/useBottomNav';
 import { getErrorMessage } from '@/utils/errors';
-import { PRODUCTS_FAB_EDGE_GAP, productsScreenStyles as styles } from './shared';
+import {
+  PRODUCTS_FAB_EDGE_GAP,
+  type ProductCreationState,
+  productsScreenStyles as styles,
+} from './shared';
 
 type ProductsErrorBannerProps = {
   error: unknown;
@@ -12,7 +16,7 @@ type ProductsErrorBannerProps = {
 
 type ProductsFabProps = {
   extended: boolean;
-  creationState: 'guest' | 'unverified' | 'verified';
+  creationState: ProductCreationState;
   onPress: () => void;
 };
 

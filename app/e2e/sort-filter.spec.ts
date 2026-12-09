@@ -23,7 +23,6 @@ import {
 const SORT_CREATED_AT_URL_PATTERN = /sort=(?:%2B|\+)created_at/;
 const SORT_NAME_URL_PATTERN = /sort=(?:%2B|\+)name/;
 const DAYS_7_URL_PATTERN = /days=7/;
-const DAYS_30_URL_PATTERN = /days=30/;
 const DAYS_90_URL_PATTERN = /days=90/;
 const ANY_DAYS_URL_PATTERN = /days=/;
 const BRANDS_URL_PATTERN = /brands=/;
@@ -154,15 +153,24 @@ test.describe('Date filter chips', () => {
     await expect(page).toHaveURL(DAYS_7_URL_PATTERN, { timeout: 3_000 });
   });
 
-  test('clicking an active preset again removes the days param', async ({ page }) => {
-    await goToProducts(page);
-    await selectMenuItem(page, page.getByText('Date', { exact: true }), 'Last 30d');
-    await expect(page).toHaveURL(DAYS_30_URL_PATTERN, { timeout: 3_000 });
-    // Toggle off via the close (×) button on the active chip. FilterChip
-    // (base/ui replacement for Paper's Chip) labels it "Clear {label} filter"
-    // rather than a bare "Close".
-    await page.getByRole('button', { name: 'Clear Last 30d filter', exact: true }).click();
-    await expect(page).not.toHaveURL(ANY_DAYS_URL_PATTERN, { timeout: 5_000 });
+  test('reopens on the selected date and keeps focus on Date after clearing it', async ({
+    page,
+  }) => {
+    await page.goto('/products?days=30');
+    const trigger = page.getByRole('button', { name: 'Last 30d', exact: true });
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await openMenu(page, trigger);
+    const selected = page.getByRole('menuitemradio', { name: 'Last 30d', checked: true });
+    await expect(selected).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+
+    const clear = page.getByRole('button', { name: 'Clear Last 30d filter', exact: true });
+    await clear.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).not.toHaveURL(ANY_DAYS_URL_PATTERN);
+    await expect(page.getByRole('button', { name: 'Date', exact: true })).toBeFocused();
   });
 
   test('only one date preset can be active at a time', async ({ page }) => {
@@ -186,7 +194,9 @@ test.describe('Brand filter', () => {
     page,
   }) => {
     await goToProducts(page);
-    await page.getByText('Brand', { exact: true }).click();
+    const brand = page.getByRole('button', { name: 'Brand', exact: true });
+    await expect(brand).toHaveAttribute('aria-haspopup', 'dialog');
+    await brand.click();
     await expect(page.getByText('Filter by brand')).toBeVisible({
       timeout: 5_000,
     });
@@ -251,26 +261,34 @@ test.describe('Search URL sync', () => {
 test('a collapsed filter stays visible and clears without changing search or sort', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  const brand = 'Illustrative Tool Company with a Deliberately Long Brand Name';
+  const brand = `${'Mill'.repeat(42)}Ltd`;
   await page.goto(
     `/products?q=ProBook&sort=%2Bname&days=30&brands=${encodeURIComponent(brand)}&components=1&complete=1`,
   );
   await openProductFilters(page);
+  const chip = page.getByRole('button', { name: brand, exact: true });
+  await expect.poll(() => chip.evaluate((node) => node.clientWidth)).toBeLessThan(200);
   const toggle = page.getByRole('button', { name: /^Filters/u });
   await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveAccessibleName('Filters, 4 active');
   const summary = page.getByText(
     `Filtered by ${brand} · Last 30d · Has components · Complete records`,
   );
   await expect(summary).toBeVisible();
   await expect
-    .poll(() => summary.evaluate((text) => text.scrollHeight <= text.clientHeight))
+    .poll(() =>
+      summary.evaluate(
+        (text) => text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight,
+      ),
+    )
     .toBe(true);
 
   const clear = page.getByRole('button', { name: 'Clear filters', exact: true });
+  await expect(clear).toBeInViewport({ ratio: 1 });
   await clear.focus();
   await page.keyboard.press('Enter');
   await expect(page).not.toHaveURL(ANY_DAYS_URL_PATTERN);
@@ -279,6 +297,7 @@ test('a collapsed filter stays visible and clears without changing search or sor
   await expect(page).toHaveURL(/q=ProBook/);
   await expect(page.getByPlaceholder('Search products')).toHaveValue('ProBook');
   await expect(clear).toHaveCount(0);
+  await expect(toggle).toHaveAccessibleName('Filters');
   await expect(toggle).toBeFocused();
 });
 

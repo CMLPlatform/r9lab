@@ -1,13 +1,6 @@
 import Head from 'expo-router/head';
 import { useCallback, useRef } from 'react';
-import {
-  AccessibilityInfo,
-  type LayoutChangeEvent,
-  Platform,
-  type TextInput,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { type LayoutChangeEvent, type TextInput, useWindowDimensions, View } from 'react-native';
 import { AppButton } from '@/components/base/AppButton';
 import { AppText } from '@/components/base/AppText';
 import { PageContainer } from '@/components/base/PageContainer';
@@ -22,6 +15,7 @@ import {
   ProductsHeaderFade,
   ProductsListContent,
 } from '@/components/product/products-screen/ListContent';
+import { focusFilterTrigger } from '@/components/product/products-screen/shared';
 import { ProductsSearchToolbar } from '@/components/product/products-screen/Toolbar';
 import { ProductsWelcomeCard } from '@/components/product/products-screen/WelcomeCard';
 import { useEffectiveColorScheme } from '@/context/themeMode';
@@ -64,12 +58,7 @@ export default function Products() {
   const handleRetry = useCallback(() => list.refetch(), [list]);
   const clearFilters = filters.clearFilters;
   const handleClearFilters = useCallback(() => {
-    // The clear button disappears after the URL updates.
-    const toggle = filtersRef.current;
-    if (toggle) {
-      if (Platform.OS === 'web') toggle.focus();
-      else AccessibilityInfo.sendAccessibilityEvent(toggle, 'focus');
-    }
+    focusFilterTrigger(filtersRef.current);
     clearFilters();
   }, [clearFilters]);
   const creationState = !screen.currentUser
@@ -133,9 +122,11 @@ export default function Products() {
               typeModalVisible={filters.typeModalVisible}
               brandResults={filters.brandResults}
               brandsLoading={filters.brandsLoading}
+              retryBrands={filters.retryBrands}
               typeResults={filters.typeResults}
               typeLabels={filters.typeLabels}
               typesLoading={filters.typesLoading}
+              retryTypes={filters.retryTypes}
               brandSearch={filters.brandSearch}
               typeSearch={filters.typeSearch}
               onToggleMine={filters.toggleMine}
@@ -196,7 +187,7 @@ export default function Products() {
               screen.hasComponents ||
               screen.complete
             }
-            isAuthenticated={screen.isAuthenticated}
+            creationState={creationState}
             hasError={Boolean(list.error)}
             onScroll={list.onScroll}
             onRefresh={handleRetry}

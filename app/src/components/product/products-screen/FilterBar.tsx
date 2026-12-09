@@ -1,4 +1,4 @@
-import { type ComponentProps, useCallback } from 'react';
+import { type ComponentProps, useCallback, useRef } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { AppText } from '@/components/base/AppText';
 import FilterSelectionModal from '@/components/base/FilterSelectionModal';
@@ -9,7 +9,7 @@ import { MIN_TAP_TARGET } from '@/constants';
 import type { ProductFilter } from '@/features/products/useProductsScreen';
 import { useAppTheme } from '@/theme/appThemeContext';
 import { cn } from '@/utils/cn';
-import { PRODUCTS_DATE_PRESETS } from './shared';
+import { focusFilterTrigger, PRODUCTS_DATE_PRESETS } from './shared';
 
 type FilterChipIcon = IconName;
 
@@ -25,6 +25,8 @@ function FilterChip({
   onPress,
   onClose,
   accessibilityLabel,
+  popup,
+  expanded,
   children,
 }: {
   icon: FilterChipIcon;
@@ -32,9 +34,16 @@ function FilterChip({
   onPress: () => void;
   onClose?: () => void;
   accessibilityLabel?: string;
+  popup?: 'menu' | 'dialog';
+  expanded?: boolean;
   children: string;
 }) {
   const { colors, tokens } = useAppTheme();
+  const triggerRef = useRef<View>(null);
+  const clear = useCallback(() => {
+    focusFilterTrigger(triggerRef.current);
+    onClose?.();
+  }, [onClose]);
   const foreground = selected ? colors.primary : colors.onSurface;
 
   return (
@@ -46,24 +55,30 @@ function FilterChip({
       }}
     >
       <Pressable
+        ref={triggerRef}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? children}
-        // react-native-web drops accessibilityState. aria-selected is invalid on
-        // role=button, so the toggle state goes out as aria-pressed.
-        accessibilityState={{ selected }}
-        aria-pressed={selected}
-        className={cn('flex-row items-center gap-1.5 rounded-md py-2', PRESS_TINT)}
+        accessibilityState={popup ? undefined : { selected }}
+        aria-pressed={popup ? undefined : selected}
+        aria-haspopup={popup}
+        aria-expanded={expanded}
+        className={cn('max-w-48 flex-row items-center gap-1.5 rounded-md py-2', PRESS_TINT)}
         style={{ minHeight: MIN_TAP_TARGET }}
       >
         <Icon name={icon} size="sm" color={foreground} />
-        <AppText variant="caption" style={{ color: foreground }}>
+        <AppText
+          variant="caption"
+          numberOfLines={1}
+          className="min-w-0 shrink"
+          style={{ color: foreground }}
+        >
           {children}
         </AppText>
       </Pressable>
       {onClose ? (
         <Pressable
-          onPress={onClose}
+          onPress={clear}
           accessibilityRole="button"
           accessibilityLabel={`Clear ${children} filter`}
           hitSlop={12}
@@ -99,6 +114,7 @@ function DatePresetItem({
   return (
     <Menu.Item
       title={preset.label}
+      checked={active}
       trailingIcon={active ? 'check' : undefined}
       onPress={handlePress}
     />
@@ -158,6 +174,8 @@ function SortChip({
       anchor={
         <FilterChip
           icon="arrow-down-up"
+          popup="menu"
+          expanded={menuVisible}
           selected={false}
           onPress={openMenu}
           accessibilityLabel={currentSort ? `Sort: ${currentSort.label}` : 'Sort products'}
@@ -207,10 +225,12 @@ type ProductsFilterBarProps = {
   typeModalVisible: boolean;
   brandResults?: SelectionModalProps['items'];
   brandsLoading: boolean;
+  retryBrands?: () => void;
   typeResults?: SelectionModalProps['items'];
   /** Stored name -> label, for CPV-coded types. Values stay names everywhere else. */
   typeLabels?: SelectionModalProps['labels'];
   typesLoading: boolean;
+  retryTypes?: () => void;
   brandSearch: string;
   typeSearch: string;
   onToggleMine: () => void;
@@ -228,6 +248,12 @@ type ProductsFilterBarProps = {
   onSetTypeSearch: (value: string) => void;
   onClearTypes: () => void;
 };
+
+function selectionLabel(facet: string, values: string[], labels?: Record<string, string>) {
+  if (values.length === 0) return facet;
+  if (values.length === 1) return labels?.[values[0]] ?? values[0];
+  return `${facet} (${values.length})`;
+}
 
 function RecordFilterChips({
   hasComponents,
@@ -281,9 +307,11 @@ export function ProductsFilterBar({
   typeModalVisible,
   brandResults,
   brandsLoading,
+  retryBrands,
   typeResults,
   typeLabels,
   typesLoading,
+  retryTypes,
   brandSearch,
   typeSearch,
   onToggleMine,
@@ -330,15 +358,13 @@ export function ProductsFilterBar({
 
         <FilterChip
           icon="shapes"
+          popup="dialog"
+          expanded={typeModalVisible}
           selected={activeProductTypes.length > 0}
           onPress={openTypeModal}
           onClose={activeProductTypes.length > 0 ? onClearTypes : undefined}
         >
-          {activeProductTypes.length === 1
-            ? (typeLabels?.[activeProductTypes[0]] ?? activeProductTypes[0])
-            : activeProductTypes.length > 1
-              ? `Product type (${activeProductTypes.length})`
-              : 'Product type'}
+          {selectionLabel('Product type', activeProductTypes, typeLabels)}
         </FilterChip>
 
         {isAuthenticated ? (
@@ -361,12 +387,13 @@ export function ProductsFilterBar({
           anchor={
             <FilterChip
               icon="calendar"
+              popup="menu"
+              expanded={dateMenuVisible}
               selected={activeDatePreset !== null}
               onPress={openDateMenu}
               onClose={activeDatePreset !== null ? clearDate : undefined}
             >
-              {PRODUCTS_DATE_PRESETS.find((preset) => preset.days === activeDatePreset)?.label ??
-                'Date'}
+              {activeDatePreset === null ? 'Date' : `Last ${activeDatePreset}d`}
             </FilterChip>
           }
         >
@@ -390,15 +417,13 @@ export function ProductsFilterBar({
 
         <FilterChip
           icon="tag"
+          popup="dialog"
+          expanded={brandModalVisible}
           selected={activeBrands.length > 0}
           onPress={openBrandModal}
           onClose={activeBrands.length > 0 ? onClearBrands : undefined}
         >
-          {activeBrands.length === 1
-            ? activeBrands[0]
-            : activeBrands.length > 1
-              ? `Brand (${activeBrands.length})`
-              : 'Brand'}
+          {selectionLabel('Brand', activeBrands)}
         </FilterChip>
       </ScrollView>
 
@@ -408,6 +433,7 @@ export function ProductsFilterBar({
         title="Filter by brand"
         items={brandResults ?? []}
         isLoading={brandsLoading}
+        lookupError={retryBrands && { title: "Couldn't load brands", onRetry: retryBrands }}
         selectedValues={activeBrands}
         onSelectionChange={onBrandSelectionChange}
         searchQuery={brandSearch}
@@ -422,6 +448,7 @@ export function ProductsFilterBar({
         items={typeResults ?? []}
         labels={typeLabels}
         isLoading={typesLoading}
+        lookupError={retryTypes && { title: "Couldn't load product types", onRetry: retryTypes }}
         selectedValues={activeProductTypes}
         onSelectionChange={onTypeSelectionChange}
         searchQuery={typeSearch}

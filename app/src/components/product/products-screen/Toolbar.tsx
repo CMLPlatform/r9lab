@@ -81,7 +81,7 @@ export function ProductsSearchToolbar({
       </View>
       {!filtersExpanded && filterSummary ? (
         <View className="flex-row items-center gap-2">
-          <AppText variant="caption" className="flex-1 text-muted-foreground">
+          <AppText variant="caption" className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">
             Filtered by {filterSummary}
           </AppText>
           <AppButton variant="ghost" onPress={onClearFilters}>
