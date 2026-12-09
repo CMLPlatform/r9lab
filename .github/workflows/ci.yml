@@ -485,6 +485,9 @@ jobs:
           # conflicts with it; the others restrict use). A new dependency under one fails.
           # NOTE: deny-licenses is deprecated in v5; move to allow-licenses when v6 drops it.
           deny-licenses: GPL-2.0-only, BUSL-1.1, SSPL-1.0, CC-BY-NC-4.0, CC-BY-NC-SA-4.0
+          # node-forge offers BSD-3-Clause as an alternative to GPL-2.0.
+          # This input matches package names. Recheck the licence on updates.
+          allow-dependencies-licenses: pkg:npm/node-forge
           # Every entry here needs a reachable-but-unfixable justification and a
           # condition for removing it, and a matching ignoreGhsas entry in
           # pnpm-workspace.yaml so `just audit` enforces the same policy.
@@ -498,12 +501,6 @@ jobs:
           # deep link can stall the JS thread of the app that opened it, which costs
           # that one user a force-quit and reaches no server and no other user. Drop
           # when expo-router moves to query-string@8+ or query-string@7 backports.
-          #
-          # GHSA-86w9-cpqp-85rv: node-forge <=1.4.0, no patched release, arrives only
-          # through expo -> @expo/cli -> @expo/code-signing-certificates. That package
-          # signs and verifies expo-updates manifests, which the app does not configure,
-          # so the vulnerable verification never runs. Drop when node-forge ships a fix
-          # or @expo/cli stops depending on it.
           #
           # GHSA-vfj7-8cjw-p6xm: braces <=3.0.3, no patched release, arrives only
           # through micromatch in metro and jest. Those match globs from the repo's
@@ -521,7 +518,7 @@ jobs:
           # parses selectors at runtime. Drop when @expressive-code/core moves to
           # postcss-nested@7+.
           allow-ghsas: >-
-            GHSA-vcc3-ghjq-m6fr, GHSA-86w9-cpqp-85rv, GHSA-vfj7-8cjw-p6xm,
+            GHSA-vcc3-ghjq-m6fr, GHSA-vfj7-8cjw-p6xm,
             GHSA-hp3w-g68c-fv3c, GHSA-rj75-hqrm-r3gf
 
   audit:
