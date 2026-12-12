@@ -325,7 +325,7 @@ jobs:
       # hands to JavaScript actions — buildx invoked from a shell step never sees
       # them, so the cache silently no-ops without this.
       - name: Expose GitHub Actions runtime to BuildKit
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Run smoke recipe
         env:
@@ -392,7 +392,7 @@ jobs:
 
       - name: Diff the public schema
         if: steps.label.outputs.skip != 'true' && steps.base.outputs.public == 'true'
-        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: .api-base/openapi.public.json
           revision: docs/public/api/schemas/openapi.public.json
@@ -402,7 +402,7 @@ jobs:
 
       - name: Diff the device schema
         if: steps.label.outputs.skip != 'true' && steps.base.outputs.device == 'true'
-        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: .api-base/openapi.device.json
           revision: docs/public/api/schemas/openapi.device.json
@@ -412,7 +412,7 @@ jobs:
 
       - name: Diff the r9cam camera schema
         if: steps.label.outputs.skip != 'true' && steps.base.outputs.r9cam == 'true'
-        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
+        uses: oasdiff/oasdiff-action/breaking@4f50425ca28af94d3ece0bd23d5a59bc321eacd8 # v0.2.4
         with:
           base: .api-base/openapi.r9cam.json
           revision: docs/public/api/schemas/openapi.r9cam.json
@@ -585,7 +585,7 @@ jobs:
           persist-credentials: false
 
       - name: Scan IaC with Trivy
-        uses: docker://aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        uses: docker://aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         with:
           args: >-
             config .

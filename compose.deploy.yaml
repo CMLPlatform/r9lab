@@ -202,7 +202,7 @@ services:
     # MALWARE_SCAN_ENABLED=false, and treat that as an accepted risk.
     profiles:
       - scanning
-    image: clamav/clamav:1.5.5_base-debian@sha256:ef1f3c00021476174e1218ee50b19b5b5c958296525d5e63fc053c9381fff0da
+    image: clamav/clamav:1.5.5_base-debian@sha256:8dbaccaf163cccbfc556114c373d5af4a4ea9e9840bbe7780f9a3e46b19bffd4
     logging: *json-logging
     entrypoint: /init-unprivileged
     user: clamav
@@ -371,7 +371,7 @@ services:
 
   cloudflared:
     # Cloudflared tunnel service
-    image: cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     logging: *json-logging
     restart: unless-stopped
     depends_on:
