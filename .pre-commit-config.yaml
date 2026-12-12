@@ -71,12 +71,12 @@ repos:
 
   # The citation files and package manifests must agree (CITATION.cff is the source).
   - repo: https://github.com/simonvanlierde/citesync
-    rev: ba91852652f14682078fc0d93d7123ad5131d289  # frozen: v0.6.0
+    rev: 68d2b9dbe330580dbcbb40b1937923b9bcbf67f1  # frozen: v0.10.0
     hooks:
       - id: citesync
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 81f5f4cd875cc74ecfdfae601ae47d3fd200ad8d  # frozen: 0.13.10
+    rev: a4082238db3c89d91d857df2399780762c2cdf73  # frozen: 0.13.13
     hooks:
       - id: uv-lock
         name: uv-lock-root
