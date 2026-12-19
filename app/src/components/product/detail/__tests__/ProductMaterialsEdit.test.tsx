@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
+import { View } from 'react-native';
 import ProductMaterials from '@/components/product/detail/ProductMaterials';
 import { API_URL } from '@/config';
 import {
@@ -161,6 +162,7 @@ describe('ProductMaterials edit mode', () => {
           return HttpResponse.json({});
         }),
       );
+      const focus = jest.spyOn(View.prototype as unknown as { focus: () => void }, 'focus');
       await renderEdit(bill([aluminum]));
 
       const stops = screen.getAllByRole('radio').map((radio) => radio.props.tabIndex);
@@ -172,6 +174,11 @@ describe('ProductMaterials edit mode', () => {
       });
 
       await waitFor(() => expect(body).toEqual({ unit: 'kg' }));
+      // The mocked View shares one focus mock across instances; its call context is the chip.
+      const focused = focus.mock.contexts.at(-1) as { props: { onClick?: unknown } } | undefined;
+      const { onClick } = screen.getByRole('radio', { name: 'Unit: kg' }).props;
+      expect(onClick).toEqual(expect.any(Function));
+      expect(focused?.props.onClick).toBe(onClick);
     });
 
     it('steps on from the unit last asked for while a save is in flight', async () => {
