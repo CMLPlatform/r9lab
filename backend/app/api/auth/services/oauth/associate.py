@@ -33,7 +33,6 @@ from app.core.redis import RedisDep
 from .utils import (
     FRONTEND_REDIRECT_URI_KEY,
     OAuth2AuthorizeResponse,
-    OAuthCookieSettings,
     delete_flow_cookies,
 )
 
@@ -87,9 +86,7 @@ def build_oauth_associate_router(
     state_secret: SecretType,
     oauth_flow: str,
     redirect_url: str | None = None,
-    cookie_settings: OAuthCookieSettings | None = None,
     *,
-    requires_verification: bool = False,
     route_name_key: str | None = None,
     extras_params: dict[str, Any] | None = None,
 ) -> APIRouter:
@@ -103,9 +100,8 @@ def build_oauth_associate_router(
         state_secret=state_secret,
         oauth_flow=oauth_flow,
         redirect_url=redirect_url,
-        cookie_settings=cookie_settings or OAuthCookieSettings(),
     )
-    get_current_active_user = authenticator.current_user(active=True, verified=requires_verification)
+    get_current_active_user = authenticator.current_user(active=True)
     oauth2_authorize_callback = authorize_callback_dependency(config, callback_route_name)
 
     # POST: linking a provider needs step-up re-authentication (ASVS V7.5.1), and the
