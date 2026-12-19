@@ -11,6 +11,7 @@ preferFrozenLockfile: true
 auditConfig:
   ignoreGhsas:
     - GHSA-vcc3-ghjq-m6fr # decode-uri-component (query-string@7 pins ^0.2.2)
+    - GHSA-qr28-fpjm-wq7f # decode-uri-component (query-string@7 pins ^0.2.2)
     - GHSA-vfj7-8cjw-p6xm # braces via metro/jest micromatch, build-time globs only
     - GHSA-hp3w-g68c-fv3c # sprintf-js via jest's js-yaml@3, test tooling only
     - GHSA-rj75-hqrm-r3gf # postcss-selector-parser via expressive-code, docs build only
@@ -38,8 +39,15 @@ allowBuilds:
   workerd: false
 
 overrides:
-  # Drop when Jest and linkinator accept a patched glob version.
-  "glob@>=13.0.0 <14.0.2": ">=14.0.2 <15" # GHSA-3g3m-2fjr-6pw4
+  # Drop when Jest's test-exclude and linkinator accept a patched glob version.
+  # glob 7.x stays: jest 29's istanbul pulls it through test-exclude 6, which
+  # declares ^7, and it runs only in dev and coverage, so it is knowingly left.
+  "glob@>=9.0.0 <14.0.6": ">=14.0.6 <15" # GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g
+  # Drop when test-exclude and @expo/fingerprint move to minimatch 11.0.8+.
+  "minimatch@>=7.0.0 <11.0.8": ">=11.0.8 <12" # GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4
+  # Drop when svgo (direct and via css-select 6) and react-native-svg
+  # (css-select 5) require css-what 8.1+.
+  "css-what@>=2.0.0 <8.1.0": ">=8.1.0 <9" # GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff
   # Security pins for transitive deps whose parent pins a vulnerable version
   # exactly, so a lockfile refresh cannot lift them. Each names the parent to
   # watch; drop the pin once that parent moves past the vulnerable version.
@@ -62,7 +70,7 @@ catalog:
   # 2.0 beta that crashes on import, which fails `astro check` (astro 7.4.7).
   "@emnapi/runtime": 1.11.3
   "@axe-core/playwright": ^4.12.1
-  "@biomejs/biome": ^2.6.7
+  "@biomejs/biome": ^2.6.11
   astro: 7.4.13
   "@playwright/test": ^1.62.1
   "@types/node": ^26.2.0

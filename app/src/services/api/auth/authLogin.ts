@@ -20,9 +20,7 @@ const UNREACHABLE_SERVER_MESSAGE = "Can't reach R9lab. Check your connection and
 const DEVICE_TOKEN_HEADER = 'X-Device-Token';
 
 export type LoginResult =
-  | { status: 'authenticated' }
-  | MfaLoginPending
-  | { status: 'invalid_credentials' };
+  { status: 'authenticated' } | MfaLoginPending | { status: 'invalid_credentials' };
 
 export async function login(username: string, password: string): Promise<LoginResult> {
   const web = isWeb();

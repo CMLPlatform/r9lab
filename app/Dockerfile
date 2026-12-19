@@ -99,15 +99,21 @@ RUN --mount=type=cache,target=/tmp/metro-cache,id=metro-${EXPO_PUBLIC_API_URL}-$
     pnpm exec expo export -p web
 
 # --- Runtime stage (default) ---
-# --- Caddy binary, stripped of its low-port capability ---
-# R9lab serves on high ports, so cap_net_bind_service is dead weight next to
-# no-new-privileges. `setcap -r` rewrites the 48MB binary and the overlay
-# copy-up leaves a second copy in the layer, so strip in a throwaway stage and
-# copy onto plain Alpine. BuildKit preserves caps across COPY --from, so the
-# strip must precede the copy.
-# caddy:2-alpine, v2.11.9, Go 1.27.3 (checked with `caddy version` on this digest, 2026-11-19)
-FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddybin
-RUN setcap -r /usr/bin/caddy
+# --- Caddy binary, built from source ---
+# Built rather than copied from caddy:2-alpine, whose binary only picks up Go and
+# module fixes when upstream cuts an image: here a builder digest bump brings the
+# current Go toolchain. XCADDY_SETCAP=0 skips the builder's cap_net_bind_service:
+# R9lab serves on high ports, so the capability is dead weight next to
+# no-new-privileges.
+# caddy:2-builder-alpine, caddy v2.11.9, Go 1.27.5 (checked on this digest, 2026-12-19)
+FROM caddy:2-builder-alpine@sha256:9b3b78b3c3217d80a9c3b1ed0bef225f88a08b13b6ab49d2acb9c25236ce2d8b AS caddybin
+# The builder image sets CADDY_VERSION, so a digest bump moves caddy too.
+# TODO(drop-by 2027-03-15): each --replace lifts a module past a fixed advisory;
+# drop it once caddy's own go.mod requires that version or later.
+RUN XCADDY_SETCAP=0 xcaddy build "$CADDY_VERSION" \
+    --output /usr/bin/caddy \
+    --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
+    --replace golang.org/x/net=golang.org/x/net@v0.64.0
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS runtime
 

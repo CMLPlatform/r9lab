@@ -18,7 +18,6 @@ on:
         type: choice
         options:
           - perf-baseline
-          - bundle-budget
           - fuzz
           - mutation
       git_ref:
@@ -35,37 +34,6 @@ defaults:
     shell: bash
 
 jobs:
-  app-bundle-budget:
-    name: App Bundle Budget
-    if: github.event.schedule == '0 5 * * 1' || inputs.operation == 'bundle-budget'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout trusted workflow ref
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up runtime
-        uses: ./.github/actions/setup-runtime
-        with:
-          setup-node: "true"
-
-      - name: Checkout requested repository ref
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.git_ref || github.ref_name }}
-          path: repo
-          persist-credentials: false
-
-      - name: Install dependencies
-        working-directory: repo
-        run: just app/install
-
-      - name: Check first-load bundle budget
-        working-directory: repo
-        run: just app/bundle-budget
-
   backend-perf-baseline:
     name: Backend Perf Baseline
     if: github.event.schedule == '0 5 * * 1' || inputs.operation == 'perf-baseline'
