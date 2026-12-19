@@ -240,7 +240,7 @@ release-build *args:
 # Refuses a build that still holds the placeholder DOI.
 #
 # Upload:    just release-deposit --dir DIR --deposition DRAFT_ID [--sandbox]
-# Publish:   just release-deposit --deposition DRAFT_ID --publish
+# Publish:   just release-deposit --dir DIR --deposition DRAFT_ID --publish
 [positional-arguments]
 release-deposit *args:
     uv run --group dataset-release python -m scripts.zenodo_deposit "$@"

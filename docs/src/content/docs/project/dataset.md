@@ -83,12 +83,15 @@ The release metadata follows the
    with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 1. `just release-deposit --dir dist/dataset-vX.Y --deposition <draft id>` uploads the release into
    that draft and sets its metadata, creators included, from the release's own `CITATION.cff` and
-   `croissant.json`. It refuses a build that still holds the placeholder DOI. Run it again with the
-   same draft id to resume an interrupted upload. The token is read from
+   `croissant.json`. It refuses a build that still holds the placeholder DOI, a draft with no reserved
+   DOI or another one, and a draft holding files that are not in the release, such as those a
+   "New version" draft copies from the previous version: delete them in the web UI first. Run it
+   again with the same draft id to resume an interrupted upload. The token is read from
    `secrets/<env>/zenodo_token` (or `ZENODO_TOKEN` for a one-off run).
 1. Inspect the draft in the Zenodo web UI, then publish with
-   `just release-deposit --deposition <draft id> --publish`. A published record can be tombstoned
-   but never withdrawn or edited, so the command prompts before it sends anything.
+   `just release-deposit --dir dist/dataset-vX.Y --deposition <draft id> --publish`. A published
+   record can be tombstoned but never withdrawn or edited, so the command checks the draft's DOI
+   and files against the release again and prompts before it sends anything.
 
 Full flags: `just release-build --help` and `just release-deposit --help`.
 

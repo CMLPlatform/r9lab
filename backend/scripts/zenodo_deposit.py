@@ -15,7 +15,7 @@ into that draft. A build that still holds the placeholder DOI is refused. From `
     just release-build --out dist/dataset-v1.0 --doi 10.5281/zenodo.1234567 --software-doi ...
     just release-deposit --dir dist/dataset-v1.0 --deposition 1234567
     # inspect the draft in the Zenodo web UI, then:
-    just release-deposit --deposition 1234567 --publish
+    just release-deposit --dir dist/dataset-v1.0 --deposition 1234567 --publish
 """
 
 from __future__ import annotations
@@ -184,7 +184,26 @@ def check_reserved_doi(deposition: Mapping[str, Any], croissant: Mapping[str, An
         )
         raise SystemExit(msg)
     if reserved.casefold() != cited.casefold():
-        msg = f"Draft {deposition['id']} reserved {reserved}, but the release cites {cited}; refusing to upload."
+        msg = f"Draft {deposition['id']} reserved {reserved}, but the release cites {cited}; stopping."
+        raise SystemExit(msg)
+
+
+def check_draft_files(deposition: Mapping[str, Any], names: set[str], *, complete: bool = False) -> None:
+    """Refuse a draft holding a file the release does not, or with *complete*, lacking one.
+
+    A "New version" draft starts with the previous version's files, which would otherwise be
+    published alongside this release. Refusing strays also keeps the draft within
+    ZENODO_MAX_FILES, which release_files() checked for *names*.
+    """
+    held = {entry["filename"] for entry in deposition.get("files", [])}
+    if strays := sorted(held - names):
+        msg = (
+            f"Draft {deposition['id']} holds files that are not in this release: {', '.join(strays)}. "
+            "Delete them in the Zenodo web UI, then run again."
+        )
+        raise SystemExit(msg)
+    if complete and (missing := sorted(names - held)):
+        msg = f"Draft {deposition['id']} lacks {', '.join(missing)}; upload the release again before publishing."
         raise SystemExit(msg)
 
 
@@ -197,27 +216,35 @@ def deposit(directory: Path, *, sandbox: bool, deposition_id: int) -> dict[str, 
     with httpx.Client(headers=headers, timeout=TIMEOUT) as client:
         deposition = fetch_deposition(client, base, deposition_id)
         check_reserved_doi(deposition, croissant)
+        check_draft_files(deposition, {path.relative_to(directory).as_posix() for path in files})
         upload_files(client, deposition["links"]["bucket"], directory, files)
         response = client.put(
             f"{base}/deposit/depositions/{deposition_id}",
             json={"metadata": build_metadata(read_citation(directory), croissant)},
         )
         response.raise_for_status()
+        # The PUT replaces the draft's metadata; the reservation must survive it.
+        check_reserved_doi(response.json(), croissant)
     logger.info(
         "Draft %s ready at %s. Review it, then publish with --publish.", deposition_id, deposition["links"]["html"]
     )
     return response.json()
 
 
-def publish(deposition_id: int, *, sandbox: bool) -> dict[str, Any]:
-    """Publish an existing draft after an interactive confirmation. Irreversible."""
+def publish(directory: Path, *, sandbox: bool, deposition_id: int) -> dict[str, Any]:
+    """Publish an existing draft after checking it against the release and a confirmation. Irreversible."""
     base = ZENODO_SANDBOX_API if sandbox else ZENODO_API
-    prompt = f"Publish Zenodo deposition {deposition_id}? This cannot be undone. Type the id to confirm: "
-    if input(prompt).strip() != str(deposition_id):
-        msg = "Aborted; nothing was published."
-        raise SystemExit(msg)
+    files = release_files(directory)
+    croissant = read_croissant(directory)
     headers = {"Authorization": f"Bearer {read_token(sandbox)}"}
     with httpx.Client(headers=headers, timeout=TIMEOUT) as client:
+        deposition = fetch_deposition(client, base, deposition_id)
+        check_reserved_doi(deposition, croissant)
+        check_draft_files(deposition, {path.relative_to(directory).as_posix() for path in files}, complete=True)
+        prompt = f"Publish Zenodo deposition {deposition_id}? This cannot be undone. Type the id to confirm: "
+        if input(prompt).strip() != str(deposition_id):
+            msg = "Aborted; nothing was published."
+            raise SystemExit(msg)
         response = client.post(f"{base}/deposit/depositions/{deposition_id}/actions/publish")
         response.raise_for_status()
     record = response.json()
@@ -228,7 +255,9 @@ def publish(deposition_id: int, *, sandbox: bool) -> dict[str, Any]:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dir", type=Path, help="built release directory to upload (omit with --publish)")
+    parser.add_argument(
+        "--dir", type=Path, help="built release directory to upload, or to check the draft against before publishing"
+    )
     parser.add_argument(
         "--deposition",
         type=int,
@@ -250,12 +279,12 @@ def main() -> None:
     if args.deposition is None:
         msg = "--deposition <draft id> is required: create the draft and reserve its DOI before the build."
         raise SystemExit(msg)
-    if args.publish:
-        publish(args.deposition, sandbox=args.sandbox)
-        return
     if args.dir is None:
-        msg = "--dir is required unless you pass --publish."
+        msg = "--dir is required: the release to upload, or to check the draft against before publishing."
         raise SystemExit(msg)
+    if args.publish:
+        publish(args.dir, sandbox=args.sandbox, deposition_id=args.deposition)
+        return
     deposit(args.dir, sandbox=args.sandbox, deposition_id=args.deposition)
 
 
