@@ -11,6 +11,7 @@ from app.api.data_collection.mass_checks import (
     PARTS_OVER_WARNING_RATIO,
     MassRule,
     MassSeverity,
+    _suggested_weight,
     check_product_masses,
 )
 from app.api.data_collection.models.product import MaterialProductLink, Product
@@ -691,6 +692,15 @@ def test_a_sub_microgram_sibling_suggestion_does_not_round_to_zero() -> None:
     finding = next(f for f in check_product_masses(tree).findings if f.rule is MassRule.UNIT_SLIP_SIBLINGS)
     # The correction is a division by ten. Preserve positive precision at this scale.
     assert finding.suggested_g == pytest.approx(1e-8, rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize(
+    ("weight", "suggestion"),
+    [(74.5000004, 74.5), (1e-8, 1e-8), (0, None), (0.0, None), (-12.5, None)],
+)
+def test_a_suggested_weight_is_rounded_and_only_ever_positive(weight: float, suggestion: float | None) -> None:
+    """Round to the display precision, keep sub-precision values, and never suggest zero or less."""
+    assert _suggested_weight(weight) == suggestion
 
 
 @pytest.mark.parametrize(
