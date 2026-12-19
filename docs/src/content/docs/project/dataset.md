@@ -66,25 +66,35 @@ The release metadata follows the
    `no-terms-acceptance` rule and listed in `excluded-records.csv`. Accounts created before
    acceptance was tracked hold no grant until they answer the in-app prompt, and declining is a
    real outcome.
-1. `just release-build --out dist/dataset-vX.Y --software-doi 10.5281/zenodo.NNNNNNN`: builds the
-   release directory. The software DOI is the version DOI of the R9lab release the data was
-   exported from, listed on the [concept record](https://doi.org/10.5281/zenodo.16637742); the
-   provenance link must name one frozen release. The verification pass at the end fails the build
-   rather than warning.
+1. Create the Zenodo draft in the web UI: a new upload for the first release, or **New version**
+   on the published record for a later one. Reserve its DOI on the draft and note the draft id
+   from its URL. The DOI is written into the README, `CITATION.cff` and `croissant.json`, so it
+   has to exist before the build.
+1. `just release-build --out dist/dataset-vX.Y --doi 10.5281/zenodo.NNNNNNN --software-doi 10.5281/zenodo.NNNNNNN`:
+   builds the release directory with the reserved DOI. The software DOI is the version DOI of the
+   R9lab release the data was exported from, listed on the
+   [concept record](https://doi.org/10.5281/zenodo.16637742); the provenance link must name one
+   frozen release. The verification pass at the end fails the build rather than warning.
 1. Review `dist/dataset-vX.Y/review/` by hand, including `excluded-records.csv` and the rule that
    excluded each record. This directory is not part of the published archive.
 1. The pseudonymisation salt comes from `R9LAB_PSEUDONYM_SALT` (preferred), `--pseudonym-salt`, or
    `secrets/<env>/dataset_pseudonym_salt`. Keep the same salt for every release so owner pseudonyms
    stay stable across versions. The build refuses a salt shorter than 32 characters; make one
    with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
-1. `uv run python -m scripts.zenodo_deposit --dir dist/dataset-vX.Y` creates or versions a Zenodo
-   *draft*. Add `--deposition <id>` to resume uploading into an existing draft. The token is read
-   from `secrets/<env>/zenodo_token` (or `ZENODO_TOKEN` for a one-off run).
-1. Inspect the draft in the Zenodo web UI, then publish with `--deposition <id> --publish`. A
-   published record can be tombstoned but never withdrawn or edited, so the command prompts before
-   it sends anything.
+1. `just release-deposit --dir dist/dataset-vX.Y --deposition <draft id>` uploads the release into
+   that draft and sets its metadata from the release's own `croissant.json`. The Zenodo creators
+   are the people the attribution string names; named lab contributors appear in `CITATION.cff`
+   only. It refuses a build that still holds the placeholder DOI, a draft with no reserved
+   DOI or another one, and a draft holding files that are not in the release, such as those a
+   "New version" draft copies from the previous version: delete them in the web UI first. Run it
+   again with the same draft id to resume an interrupted upload. The token is read from
+   `secrets/<env>/zenodo_token` (or `ZENODO_TOKEN` for a one-off run).
+1. Inspect the draft in the Zenodo web UI, then publish with
+   `just release-deposit --dir dist/dataset-vX.Y --deposition <draft id> --publish`. A published
+   record can be tombstoned but never withdrawn or edited, so the command checks the draft's DOI
+   and files against the release again and prompts before it sends anything.
 
-Full flags: `just release-build --help` and `uv run python -m scripts.zenodo_deposit --help`.
+Full flags: `just release-build --help` and `just release-deposit --help`.
 
 ## Contact
 

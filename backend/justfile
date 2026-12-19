@@ -229,11 +229,21 @@ datamodel-check:
 # The pseudonym salt comes from $R9LAB_PSEUDONYM_SALT, or else from
 # secrets/<env>/dataset_pseudonym_salt.
 #
-# Usage:     just release-build --software-doi 10.5281/zenodo.NNNNNNN [--out DIR] [--owner USERNAME] [--doi 10.5281/zenodo.NNNNNNN]
+# Usage:     just release-build --doi 10.5281/zenodo.NNNNNNN --software-doi 10.5281/zenodo.NNNNNNN [--out DIR] [--owner USERNAME]
 # Exclude:   --exclude-owner USERNAME | --exclude-product ID | --exclude-name-word WORD | --no-name-filter
 # Dry run:   just release-build --inventory   (every account, writes nothing)
+[positional-arguments]
 release-build *args:
-    uv run python -m scripts.build_dataset_release {{ args }}
+    uv run --group dataset-release python -m scripts.build_dataset_release "$@"
+
+# Upload a built release into a Zenodo draft, or publish that draft. Never publishes on its own.
+# Refuses a build that still holds the placeholder DOI.
+#
+# Upload:    just release-deposit --dir DIR --deposition DRAFT_ID [--sandbox]
+# Publish:   just release-deposit --dir DIR --deposition DRAFT_ID --publish
+[positional-arguments]
+release-deposit *args:
+    uv run --group dataset-release python -m scripts.zenodo_deposit "$@"
 
 # Refresh the committed disposable-email fallback list from the upstream source
 refresh-disposable-email-domains:
