@@ -540,7 +540,7 @@ def test_images_record_set_reads_each_photo_from_the_archive(tmp_path, monkeypat
     dataset = mlc.Dataset(jsonld=root / "croissant.json")
     rows = list(dataset.records("images"))
     assert len(rows) == 1
-    assert rows[0]["images/file"] == b"images/abc.jpg"
+    assert rows[0]["images/file"] == _member(tmp_path / "abc.jpg").encode()
     assert rows[0]["images/record_id"] == 1
     assert rows[0]["images/image"].size == (64, 48)
     assert dataset.metadata.ctx.issues.errors == set()
@@ -626,6 +626,11 @@ def _record(**overrides: Any) -> dict[str, Any]:
     } | overrides
 
 
+def _member(photo: Path) -> str:
+    """Return the archive name the build gives *photo*: its digest under images/."""
+    return f"images/{file_sha256(photo)}.jpg"
+
+
 def _rezip(root: Path, members: dict[str, Path]) -> None:
     """Replace the release's images.zip with *members*, then re-render what records its digest."""
     with zipfile.ZipFile(root / IMAGES_ARCHIVE, "w") as bundle:
@@ -653,11 +658,11 @@ def _minimal_release(tmp_path: Path, image_exif: dict[int, object] | None = None
     )
     photo = _write_jpeg(tmp_path / "abc.jpg", image_exif or {0x010F: "Canon"})
     with zipfile.ZipFile(root / IMAGES_ARCHIVE, "w") as bundle:
-        bundle.write(photo, "images/abc.jpg")
+        bundle.write(photo, _member(photo))
     write_csv(
         root / "manifest.csv",
         ["file", "record_id", "sha256", "width", "height", "bytes", "format"],
-        [["images/abc.jpg", 1, file_sha256(photo), 64, 48, 1, "JPEG"]],
+        [[_member(photo), 1, file_sha256(photo), 64, 48, 1, "JPEG"]],
     )
     reference = root / "reference"
     reference.mkdir()
@@ -701,9 +706,9 @@ def test_verify_rejects_a_dangling_manifest_reference(tmp_path) -> None:
 def test_verify_rejects_an_image_no_manifest_row_references(tmp_path) -> None:
     """An unreferenced image is an unattributed publication: nothing links it to a record."""
     root = _minimal_release(tmp_path)
-    stray = _write_jpeg(tmp_path / "stray.jpg", {0x010F: "Canon"})
-    _rezip(root, {"images/abc.jpg": tmp_path / "abc.jpg", "images/stray.jpg": stray})
-    assert verify(root) == ["images: images/stray.jpg is not listed in manifest.csv"]
+    stray = _write_jpeg(tmp_path / "stray.jpg", {0x010F: "Canon"}, colour=(1, 2, 3))
+    _rezip(root, {_member(tmp_path / "abc.jpg"): tmp_path / "abc.jpg", _member(stray): stray})
+    assert verify(root) == [f"images: {_member(stray)} is not listed in manifest.csv"]
 
 
 def test_verify_checks_the_header_of_a_table_with_no_rows(tmp_path) -> None:
@@ -795,22 +800,40 @@ def test_verify_accepts_a_category_under_a_supercategory(tmp_path) -> None:
 def test_verify_rejects_an_image_with_exif_outside_the_allowlist(tmp_path) -> None:
     """The EXIF backstop runs over the release images, not only in its own unit test."""
     root = _minimal_release(tmp_path, image_exif={0x010F: "Canon", 0x013B: "A Person"})
-    assert verify(root) == ["abc.jpg: EXIF tag 0x013B outside the allowlist"]
+    assert verify(root) == [f"{file_sha256(tmp_path / 'abc.jpg')}.jpg: EXIF tag 0x013B outside the allowlist"]
 
 
 def test_verify_rejects_a_manifest_row_whose_image_is_missing(tmp_path) -> None:
     """A manifest row must point at an image the release actually ships."""
     root = _minimal_release(tmp_path)
     _rezip(root, {})
-    assert verify(root) == ["manifest: images/abc.jpg is not in images.zip"]
+    assert verify(root) == [f"manifest: {_member(tmp_path / 'abc.jpg')} is not in images.zip"]
 
 
 def test_verify_rejects_an_archived_image_whose_digest_differs_from_the_manifest(tmp_path) -> None:
     """SHA256SUMS covers the archive as a whole, so each image is held to its manifest digest."""
     root = _minimal_release(tmp_path)
     other = _write_jpeg(tmp_path / "other.jpg", {0x010F: "Canon"}, colour=(1, 2, 3))
-    _rezip(root, {"images/abc.jpg": other})
-    assert verify(root) == ["manifest: sha256 of images/abc.jpg does not match the archived file"]
+    name = _member(tmp_path / "abc.jpg")
+    _rezip(root, {name: other})
+    assert verify(root) == [
+        f"images.zip: {name} is not named images/<its sha256>",
+        f"manifest: sha256 of {name} does not match the archived file",
+    ]
+
+
+def test_verify_rejects_a_duplicate_or_misnamed_archive_member(tmp_path) -> None:
+    """Each image is stored once under its own digest, so a reuser can check it by its name alone."""
+    root = _minimal_release(tmp_path)
+    name = _member(tmp_path / "abc.jpg")
+    with zipfile.ZipFile(root / IMAGES_ARCHIVE, "a") as bundle, pytest.warns(UserWarning, match="Duplicate name"):
+        bundle.write(tmp_path / "abc.jpg", name)
+    with zipfile.ZipFile(root / IMAGES_ARCHIVE, "a") as bundle:
+        bundle.write(tmp_path / "abc.jpg", "photos/abc.jpg")
+    violations = verify(root)
+    assert "images.zip: duplicate member names" in violations
+    assert "images.zip: photos/abc.jpg is not named images/<its sha256>" in violations
+    assert not any(name in violation and "not named" in violation for violation in violations)
 
 
 def test_verify_reports_a_missing_image_archive(tmp_path) -> None:
@@ -820,7 +843,7 @@ def test_verify_reports_a_missing_image_archive(tmp_path) -> None:
     write_checksums(root)
     violations = verify(root)
     assert "images.zip is missing" in violations
-    assert "manifest: images/abc.jpg is not in images.zip" in violations
+    assert f"manifest: {_member(tmp_path / 'abc.jpg')} is not in images.zip" in violations
 
 
 ### Parquet ###
@@ -1951,8 +1974,10 @@ def _write_build(root: Path, build: dict[str, Any]) -> None:
     with zipfile.ZipFile(root / IMAGES_ARCHIVE, "w") as bundle:
         for index, record_id in enumerate(build["photographed"]):
             image = _write_jpeg(root / f"{index}.jpg")
-            name = f"images/{image.name}"
-            bundle.write(image, name)
+            # Identical photos share one member, as export_images() stores them.
+            name = _member(image)
+            if name not in bundle.namelist():
+                bundle.write(image, name)
             manifest.append([name, record_id, file_sha256(image), 64, 48, image.stat().st_size, "JPEG"])
             image.unlink()
     write_csv(root / "manifest.csv", ["file", "record_id", "sha256", "width", "height", "bytes", "format"], manifest)

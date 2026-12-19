@@ -1690,6 +1690,34 @@ def missing_references(rows: Iterable[dict[str, str]], column: str, allowed: set
     )
 
 
+def image_archive_violations(root: Path) -> tuple[dict[str, str], list[str]]:
+    """Return each archived image's sha256 by member name, and the archive's own violations.
+
+    SHA256SUMS covers the archive as one file, so each image is checked here.
+    """
+    violations: list[str] = []
+    image_digests: dict[str, str] = {}
+    if (root / IMAGES_ARCHIVE).is_file():
+        with zipfile.ZipFile(root / IMAGES_ARCHIVE) as bundle:
+            names = bundle.namelist()
+            # A duplicate name extracts as whichever copy comes last, so reusers may see another image.
+            if len(names) != len(set(names)):
+                violations.append(f"{IMAGES_ARCHIVE}: duplicate member names")
+            for name in names:
+                payload = bundle.read(name)
+                image_digests[name] = hashlib.sha256(payload).hexdigest()
+                member = PurePosixPath(name)
+                if member.parent != PurePosixPath("images") or member.stem != image_digests[name]:
+                    violations.append(f"{IMAGES_ARCHIVE}: {name} is not named images/<its sha256>")
+                violations += [
+                    f"{member.name}: EXIF tag 0x{tag:04X} outside the allowlist"
+                    for tag in exif_violations(io.BytesIO(payload))
+                ]
+    else:
+        violations.append(f"{IMAGES_ARCHIVE} is missing")
+    return image_digests, violations
+
+
 def verify(root: Path) -> list[str]:
     """Run every verification check over the built directory and return the violations."""
     violations: list[str] = []
@@ -1716,19 +1744,8 @@ def verify(root: Path) -> list[str]:
                 f"{path.name}: leaked value {value!r}" for value in forbidden_values(parquet_cell_text(table))
             ]
 
-    # SHA256SUMS covers the archive as one file, so each image is checked here.
-    image_digests: dict[str, str] = {}
-    if (root / IMAGES_ARCHIVE).is_file():
-        with zipfile.ZipFile(root / IMAGES_ARCHIVE) as bundle:
-            for name in bundle.namelist():
-                payload = bundle.read(name)
-                image_digests[name] = hashlib.sha256(payload).hexdigest()
-                violations += [
-                    f"{PurePosixPath(name).name}: EXIF tag 0x{tag:04X} outside the allowlist"
-                    for tag in exif_violations(io.BytesIO(payload))
-                ]
-    else:
-        violations.append(f"{IMAGES_ARCHIVE} is missing")
+    image_digests, archive_problems = image_archive_violations(root)
+    violations += archive_problems
 
     records = read_parquet(root / "records.parquet")
     manifest = read_csv(root / "manifest.csv")
