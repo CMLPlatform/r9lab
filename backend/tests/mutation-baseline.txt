@@ -38,8 +38,7 @@
 5 app.api.auth.services.account_security.x_revoke_user_refresh_tokens
 5 app.api.auth.services.account_security.x_verify_current_password
 18 app.api.auth.services.auth_backends.x_build_authentication_backends
-1 app.api.auth.services.auth_backends.x_clear_auth_cookies
-8 app.api.auth.services.auth_backends.x__delete_cookie
+9 app.api.auth.services.auth_backends.x_end_browser_session
 10 app.api.auth.services.auth_backends.x_get_token_strategy
 6 app.api.auth.services.auth_backends.x_set_browser_auth_cookie
 2 app.api.auth.services.auth_backends.x_set_session_auth_cookies
@@ -85,7 +84,6 @@
 3 app.api.auth.services.email.service.x_send_templated_email
 5 app.api.auth.services.email.service.x_send_verification_email
 1 app.api.auth.services.email.templates.x_validate_template_body
-1 app.api.auth.services.login_completion.x_create_oauth_mfa_handoff
 3 app.api.auth.services.login_completion.x_issue_bearer_login_response
 6 app.api.auth.services.login_completion.x_issue_session_login_response
 9 app.api.auth.services.login_flow.x_complete_session_login
@@ -306,7 +304,7 @@
 9 app.api.data_collection.schemas.x_validate_material_or_components
 9 app.api.file_storage.crud.parent_media.x_delete_all_parent_media
 11 app.api.file_storage.crud.parent_media.x_get_parent_media
-1 app.api.file_storage.crud.parent_media.x_unlink_stored_media
+1 app.api.file_storage.crud.support_paths.x_unlink_stored_media
 2 app.api.file_storage.crud.parent_media.x_validate_parent_media_scope
 2 app.api.file_storage.crud.support_paths.x_delete_image_from_storage
 2 app.api.file_storage.crud.support_paths.x__is_remote_storage_path
@@ -323,7 +321,6 @@
 22 app.api.file_storage.crud.support_uploads.x__slugify_filename_stem
 3 app.api.file_storage.crud.support_uploads.x_validate_upload_size
 4 app.api.file_storage.exceptions.xǁUploadTooLargeErrorǁ__init__
-4 app.api.file_storage.lifecycle.x_cleanup_manager_from
 3 app.api.file_storage.lifecycle.x__shutdown_steps
 1 app.api.file_storage.lifecycle.x__startup
 3 app.api.file_storage.models.storage_core.x_secure_filename
@@ -338,10 +335,7 @@
 7 app.api.file_storage.models.storage_s3.xǁS3Storageǁ__init__
 1 app.api.file_storage.models.storage_s3.xǁS3Storageǁ_s3_key
 3 app.api.file_storage.models.storage_s3.xǁS3Storageǁwrite
-3 app.api.file_storage.models.storage_types.xǁ_BaseStorageTypeǁ__init__
 10 app.api.file_storage.models.storage_types.xǁ_BaseStorageTypeǁprocess_bind_param
-4 app.api.file_storage.models.storage_types.xǁFileTypeǁ__init__
-4 app.api.file_storage.models.storage_types.xǁImageTypeǁ__init__
 2 app.api.file_storage.parents.x_parent_model_for_type
 1 app.api.file_storage.parents.x_register_media_parent
 1 app.api.file_storage.schemas.x_empty_str_to_none
@@ -484,7 +478,6 @@
 20 app.core.cache.x__cache_key_excluding_dependencies
 2 app.core.cache.x_cache_namespace
 6 app.core.cache.x_close_cache
-6 app.core.cache.x__etag_matches
 11 app.core.cache.x_init_cache
 3 app.core.cache.x__log_cache_backend_selection
 6 app.core.cache.x__pagination_key_part
@@ -514,7 +507,6 @@
 2 app.core.images.urls.x_build_thumbnail_urls_for
 3 app.core.images.validation.x_validate_animation_pixels
 3 app.core.images.validation.x_validate_image_file
-2 app.core.images.validation.x_validate_image_mime_type
 13 app.core.lifecycle.x__core_shutdown_steps
 12 app.core.lifecycle.x_ensure_storage_directories
 1 app.core.lifecycle.x__initialize_cache_services
@@ -556,7 +548,7 @@
 5 app.core.redis.x_set_redis_value_nx
 8 app.core.responses.x_build_problem_response
 21 app.core.responses.x_conditional_json_response
-5 app.core.responses.x__etag_matches
+5 app.core.responses.x_etag_matches
 1 app.core.responses.x__quoted_etag
 3 app.core.responses.x__response_headers
 1 app.core.runtime.x_get_app_services

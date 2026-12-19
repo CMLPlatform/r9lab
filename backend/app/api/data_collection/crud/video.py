@@ -32,7 +32,7 @@ async def create_video(
     db.add(db_video)
 
     if commit:
-        return await commit_and_refresh(db, db_video, add_before_commit=False)
+        return await commit_and_refresh(db, db_video)
     await db.flush()
     return db_video
 

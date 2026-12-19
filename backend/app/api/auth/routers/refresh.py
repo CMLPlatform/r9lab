@@ -3,7 +3,6 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Response, status
-from fastapi.security import OAuth2PasswordBearer
 from fastapi_users.authentication import Strategy
 
 from app.api.auth.dependencies import CurrentActiveUserDep, UserManagerDep
@@ -16,12 +15,10 @@ from app.api.auth.services import session_flow
 from app.api.auth.services.auth_backends import (
     AUTH_COOKIE_NAME,
     REFRESH_COOKIE_NAME,
+    bearer_transport,
 )
 from app.api.auth.services.user_manager import bearer_auth_backend, cookie_auth_backend
 from app.core.redis import RedisDep
-
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/bearer/login", auto_error=False)
-SESSION_LOGOUT_CLEAR_SITE_DATA = session_flow.SESSION_LOGOUT_CLEAR_SITE_DATA
 
 router = APIRouter()
 
@@ -90,7 +87,7 @@ async def logout_bearer(
     current_user: CurrentActiveUserDep,
     strategy: Annotated[Strategy, Depends(bearer_auth_backend.get_strategy)],
     redis: RedisDep,
-    bearer_token: Annotated[str | None, Depends(oauth2_scheme)] = None,
+    bearer_token: Annotated[str | None, Depends(bearer_transport.scheme)] = None,
     request: RefreshTokenRequest | None = None,
 ) -> None:
     """Logout a bearer client and revoke its supplied refresh token."""

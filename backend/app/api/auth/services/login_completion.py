@@ -27,14 +27,6 @@ async def create_mfa_pending_response(
     return MfaPendingResponse(mfa_token=token)
 
 
-async def create_oauth_mfa_handoff(redis: Redis, pending: MfaPendingResponse) -> str:
-    """Create a one-time OAuth redirect handoff for pending MFA state."""
-    return await mfa_service.create_oauth_handoff(
-        redis,
-        mfa_token=pending.mfa_token,
-    )
-
-
 async def issue_session_login_response(
     *,
     response: Response,

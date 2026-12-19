@@ -76,9 +76,7 @@ ProductByIDDep = Annotated[Product, Depends(get_product_by_id)]
 
 async def get_base_product_by_id(product: ProductByIDDep) -> Product:
     """Resolve a public base-product route and reject component IDs."""
-    if not product.is_base_product:
-        raise HTTPException(status_code=404, detail="Product is a component; use /components/{id} instead.")
-    return product
+    return _require_base_product(product)
 
 
 BaseProductDep = Annotated[Product, Depends(get_base_product_by_id)]
@@ -89,10 +87,7 @@ async def get_component_by_id(
     session: AsyncSessionDep,
 ) -> Product:
     """Resolve a public component route and reject base-product IDs."""
-    product = await require_model(session, Product, component_id)
-    if product.is_base_product:
-        raise HTTPException(status_code=404, detail="ID belongs to a base product; use /products/{id} instead.")
-    return product
+    return _require_component(await require_model(session, Product, component_id))
 
 
 ComponentDep = Annotated[Product, Depends(get_component_by_id)]

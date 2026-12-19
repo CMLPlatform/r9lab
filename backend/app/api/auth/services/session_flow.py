@@ -9,12 +9,10 @@ from app.api.auth.exceptions import RefreshTokenUserInactiveError
 from app.api.auth.models import User
 from app.api.auth.schemas import RefreshTokenResponse
 from app.api.auth.services import refresh_token_service
-from app.api.auth.services.auth_backends import clear_auth_cookies, set_session_auth_cookies
+from app.api.auth.services.auth_backends import end_browser_session, set_session_auth_cookies
 from app.api.auth.services.user_manager import UserManager
 from app.api.common.audit import AuditAction, AuditContext, audit_event
 from app.core.redis import Redis
-
-SESSION_LOGOUT_CLEAR_SITE_DATA = '"cache", "cookies", "storage"'
 
 
 async def refresh_tokens_for_active_user(
@@ -115,8 +113,7 @@ async def logout_session(
     if cookie_auth_token:
         await strategy.destroy_token(cookie_auth_token, current_user)
 
-    clear_auth_cookies(response)
-    response.headers["Clear-Site-Data"] = SESSION_LOGOUT_CLEAR_SITE_DATA
+    end_browser_session(response)
 
     if cookie_refresh_token:
         await refresh_token_service.blacklist_token(redis, cookie_refresh_token)
@@ -132,6 +129,5 @@ async def logout_session(
 async def revoke_all_sessions(*, response: Response, current_user: User, redis: Redis) -> None:
     """Revoke all refresh tokens for a user and clear browser session state."""
     await refresh_token_service.revoke_all_user_tokens(redis, current_user.id)
-    clear_auth_cookies(response)
-    response.headers["Clear-Site-Data"] = SESSION_LOGOUT_CLEAR_SITE_DATA
+    end_browser_session(response)
     audit_event(current_user.id, AuditAction.SESSIONS_REVOKED, "auth_session", current_user.id)

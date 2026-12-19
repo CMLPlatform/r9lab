@@ -11,7 +11,6 @@ from app.api.common.crud.persistence import commit_and_refresh
 from app.api.common.crud.query import require_locked_model, require_model, require_models
 from app.api.data_collection.crud.product_tree_queries import MAX_COMPONENT_DEPTH, component_depth
 from app.api.data_collection.crud.storage import (
-    cleanup_product_media_storage,
     delete_product_media,
     delete_product_rows,
     product_subtree_ids,
@@ -23,6 +22,7 @@ from app.api.data_collection.exceptions import (
 )
 from app.api.data_collection.models.product import MaterialProductLink, Product, ProductRevision
 from app.api.data_collection.schemas import ComponentCreateWithComponents, ProductCreateWithComponents, ProductUpdate
+from app.api.file_storage.crud.support_paths import unlink_stored_media
 from app.api.file_storage.models import Video
 from app.api.file_storage.upload_quota import lock_product_owner, recompute_user_upload_quota
 from app.api.reference_data.models import Material, ProductType
@@ -226,7 +226,7 @@ async def delete_product(db: AsyncSession, product_id: int) -> None:
     # Bulk statements over the subtree: the ORM delete cascade would load every
     # component's media, videos and components one row at a time.
     subtree = product_subtree_ids(Product.id == product_id)
-    storage_cleanups = await delete_product_media(db, subtree)
+    pending_media = await delete_product_media(db, subtree)
     await delete_product_rows(db, subtree)
 
     if owner_id is not None:
@@ -234,4 +234,4 @@ async def delete_product(db: AsyncSession, product_id: int) -> None:
         await recompute_user_upload_quota(db, user_id=owner_id)
     await db.commit()
     audit_event(owner_id, AuditAction.DELETE, Product, product_id)
-    await cleanup_product_media_storage(storage_cleanups)
+    await unlink_stored_media(pending_media)

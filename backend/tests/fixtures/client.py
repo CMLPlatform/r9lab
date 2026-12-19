@@ -50,7 +50,6 @@ def _configure_test_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     file_storage_path = uploads_path / "files"
     image_storage_path = uploads_path / "images"
 
-    monkeypatch.setattr(settings, "uploads_path", uploads_path)
     monkeypatch.setattr(settings, "file_storage_path", file_storage_path)
     monkeypatch.setattr(settings, "image_storage_path", image_storage_path)
 

@@ -17,7 +17,7 @@ from app.api.auth.exceptions import (
     OAuthUserAlreadyExistsHTTPError,
 )
 from app.api.auth.models import User
-from app.api.auth.services import login_completion
+from app.api.auth.services import login_completion, mfa_service
 from app.api.auth.services.oauth.base import (
     OAuthFlowConfig,
     authorize_callback_dependency,
@@ -32,7 +32,6 @@ from .utils import (
     ACCESS_TOKEN_KEY,
     FRONTEND_REDIRECT_URI_KEY,
     OAuth2AuthorizeResponse,
-    OAuthCookieSettings,
     delete_flow_cookies,
 )
 
@@ -54,7 +53,6 @@ def build_oauth_login_router(
     state_secret: SecretType,
     oauth_flow: str,
     redirect_url: str | None = None,
-    cookie_settings: OAuthCookieSettings | None = None,
     *,
     associate_by_email: bool = False,
     is_verified_by_default: bool = False,
@@ -66,7 +64,6 @@ def build_oauth_login_router(
         state_secret=state_secret,
         oauth_flow=oauth_flow,
         redirect_url=redirect_url,
-        cookie_settings=cookie_settings or OAuthCookieSettings(),
     )
     callback_route_name = f"oauth:{oauth_client.name}.{backend.name}.callback"
     oauth2_authorize_callback = authorize_callback_dependency(config, callback_route_name)
@@ -264,7 +261,7 @@ async def _respond_with_mfa_challenge(
     """Return the pending-MFA response for an OAuth login."""
     mfa_response = await login_completion.create_mfa_pending_response(redis, user, transport=transport)
     if frontend_redirect:
-        handoff = await login_completion.create_oauth_mfa_handoff(redis, mfa_response)
+        handoff = await mfa_service.create_oauth_handoff(redis, mfa_token=mfa_response.mfa_token)
         return create_oauth_result_redirect(
             frontend_redirect,
             status="mfa_required",

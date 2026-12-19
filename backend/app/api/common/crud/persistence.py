@@ -4,15 +4,9 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-async def commit_and_refresh[ModelT](
-    db: AsyncSession,
-    db_model: ModelT,
-    *,
-    add_before_commit: bool = True,
-) -> ModelT:
+async def commit_and_refresh[ModelT](db: AsyncSession, db_model: ModelT) -> ModelT:
     """Commit the current transaction and refresh one model instance."""
-    if add_before_commit:
-        db.add(db_model)
+    db.add(db_model)
     await db.commit()
     await db.refresh(db_model)
     return db_model

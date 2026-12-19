@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 
 ### Logging formats
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | req=%(request_id)s | %(name)s:%(funcName)s:%(lineno)d - %(message)s"
-LOG_DIR = settings.log_path
 
 BASE_LOG_LEVEL = "DEBUG" if settings.debug else "INFO"
 

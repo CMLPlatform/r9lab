@@ -31,9 +31,9 @@ def _request_id(request: Request | None) -> str | None:
     return request_id if isinstance(request_id, str) else None
 
 
-def _etag_matches(if_none_match: str | None, current_etag: str) -> bool:
+def etag_matches(if_none_match: str | None, current_etag: str | None) -> bool:
     """Return whether the request's ``If-None-Match`` header matches ``current_etag``."""
-    if if_none_match is None:
+    if if_none_match is None or current_etag is None:
         return False
     if if_none_match.strip() == ETAG_WILDCARD:
         return True
@@ -118,7 +118,7 @@ def conditional_json_response(
     response_headers = _response_headers(request, headers)
     response_headers["ETag"] = etag
 
-    if _etag_matches(request.headers.get("if-none-match"), etag):
+    if etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=response_headers)
 
     response.headers.update(response_headers)

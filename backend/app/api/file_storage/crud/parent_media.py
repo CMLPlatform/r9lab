@@ -13,11 +13,11 @@ from app.api.common.exceptions import BadRequestError
 from app.api.file_storage.exceptions import (
     StorageFileNotFoundError,
 )
-from app.api.file_storage.models import Image, MediaParentType
+from app.api.file_storage.models import MediaParentType
 from app.api.file_storage.parents import parent_model_for_type
 from app.core.logging import sanitize_log_value
 
-from .support_paths import delete_file_from_storage, delete_image_from_storage, storage_item_exists
+from .support_paths import storage_item_exists
 from .support_services import get_parent_owned_storage_item, list_parent_storage_items
 from .support_types import StorageCreateSchema, StorageModel
 
@@ -171,20 +171,3 @@ async def delete_all_parent_media[StorageModelT: StorageModel](
 
     await db.execute(delete(storage_model).where(storage_model.id.in_([item.id for item in persisted])))
     return persisted
-
-
-async def unlink_stored_media[StorageModelT: StorageModel](pending: list[StorageModelT]) -> None:
-    """Delete the physical bytes of already-deleted storage rows. Call only after commit.
-
-    Best-effort: the DB rows are already gone by the time this runs, so a storage
-    failure for one item is logged and skipped rather than raised, matching the
-    documented missing-file fallback semantics elsewhere in this module.
-    """
-    for item in pending:
-        try:
-            if isinstance(item, Image):
-                await delete_image_from_storage(item)
-            else:
-                await delete_file_from_storage(item)
-        except OSError:
-            logger.warning("Storage cleanup failed for an already-deleted %s row.", type(item).__name__, exc_info=True)

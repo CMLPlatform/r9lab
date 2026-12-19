@@ -14,8 +14,9 @@ from app.api.auth.services.access_token_store import ACCESS_TOKEN_KEY_PREFIX, Re
 from app.api.auth.services.auth_backends import (
     AUTH_COOKIE_NAME,
     REFRESH_COOKIE_NAME,
-    clear_auth_cookies,
+    SESSION_LOGOUT_CLEAR_SITE_DATA,
     cookie_transport,
+    end_browser_session,
     set_browser_auth_cookie,
 )
 from app.core.http_headers import request_has_auth_material
@@ -68,11 +69,13 @@ def test_refresh_cookie_is_always_secure() -> None:
     assert "Secure" in set_cookie_headers[0]
 
 
-def test_clear_auth_cookies_deletes_current_host_only_scope() -> None:
-    """Logout responses should clear only the current host-only cookies."""
+def test_end_browser_session_deletes_current_host_only_scope() -> None:
+    """Logout responses should clear only the current host-only cookies and the site data."""
     response = Response()
 
-    clear_auth_cookies(response)
+    end_browser_session(response)
+
+    assert response.headers["Clear-Site-Data"] == SESSION_LOGOUT_CLEAR_SITE_DATA
 
     set_cookie_headers = response.headers.getlist("set-cookie")
     assert len(set_cookie_headers) == 2

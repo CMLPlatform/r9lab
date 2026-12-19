@@ -5,14 +5,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import UploadFile
 from PIL import Image as PILImage
 from PIL import ImageCms, PngImagePlugin
 from PIL.ExifTags import GPS, IFD
-from starlette.datastructures import Headers
 
 from app.core.images import (
-    ALLOWED_IMAGE_MIME_TYPES,
     MAX_IMAGE_DIMENSION,
     THUMBNAIL_WIDTHS,
     apply_exif_orientation,
@@ -23,7 +20,6 @@ from app.core.images import (
     thumbnail_path_for,
     validate_image_dimensions,
     validate_image_file,
-    validate_image_mime_type,
 )
 
 if TYPE_CHECKING:
@@ -67,11 +63,6 @@ def _process(path: Path) -> tuple[int, int]:
     """Run ``process_image_for_storage`` on a file on disk, rewriting it in place."""
     with path.open("r+b") as image:
         return process_image_for_storage(image)
-
-
-def _make_upload_file(content_type: str) -> UploadFile:
-    """Create a minimal UploadFile for MIME type validation tests."""
-    return UploadFile(file=io.BytesIO(b""), filename="test.bin", headers=Headers({"content-type": content_type}))
 
 
 # ---------------------------------------------------------------------------
@@ -127,21 +118,6 @@ def test_validate_dimensions_custom_limit() -> None:
 # ---------------------------------------------------------------------------
 # image upload validation
 # ---------------------------------------------------------------------------
-
-
-def test_validate_image_mime_type_accepts_allowed_types() -> None:
-    """Allowed MIME types should pass through unchanged."""
-    for mime_type in ALLOWED_IMAGE_MIME_TYPES:
-        file = _make_upload_file(mime_type)
-        assert validate_image_mime_type(file) == file
-
-
-def test_validate_image_mime_type_rejects_disallowed_type() -> None:
-    """Disallowed MIME types should raise ValueError."""
-    file = _make_upload_file("text/plain")
-
-    with pytest.raises(ValueError, match="Invalid file type"):
-        validate_image_mime_type(file)
 
 
 def test_validate_image_file_accepts_valid_image() -> None:

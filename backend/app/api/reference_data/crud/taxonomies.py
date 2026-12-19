@@ -18,4 +18,4 @@ async def create_taxonomy(db: AsyncSession, taxonomy: TaxonomyCreateWithCategori
         for category_data in taxonomy.categories:
             await create_category(db, category_data, taxonomy_id=db_taxonomy.id)
 
-    return await commit_and_refresh(db, db_taxonomy, add_before_commit=False)
+    return await commit_and_refresh(db, db_taxonomy)

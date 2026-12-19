@@ -3,6 +3,7 @@
 import os
 import re
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -33,9 +34,10 @@ def secure_filename(filename: str) -> str:
 class BaseStorage(ABC):
     """Abstract interface for storage backends."""
 
-    @abstractmethod
-    def get_name(self, name: str) -> str:
+    @staticmethod
+    def get_name(name: str) -> str:
         """Return the normalized storage name."""
+        return secure_filename(Path(name).name)
 
     @abstractmethod
     def get_path(self, name: str) -> str:
@@ -52,10 +54,6 @@ class BaseStorage(ABC):
     @abstractmethod
     async def delete(self, name: str) -> None:
         """Delete a stored file, tolerating an object that is already missing."""
-
-    @abstractmethod
-    async def list_names(self, *, min_age_seconds: float) -> list[str]:
-        """Return the names of stored files last modified at least ``min_age_seconds`` ago."""
 
     @abstractmethod
     def size(self, name: str) -> int:

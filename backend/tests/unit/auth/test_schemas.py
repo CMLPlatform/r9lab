@@ -7,7 +7,14 @@ from pydantic import ValidationError
 
 from app.api.auth.profile_stats import ProfileStatsData
 from app.api.auth.roles import UserRole
-from app.api.auth.schemas import PublicProfileView, RefreshTokenRequest, UserRead, UserRegister, UserUpdate
+from app.api.auth.schemas import (
+    PublicProfileView,
+    RefreshTokenRequest,
+    TrustedUserCreate,
+    UserRead,
+    UserRegister,
+    UserUpdate,
+)
 
 VALID_PASSWORD = "correct-horse-battery-staple-v42"
 
@@ -27,10 +34,13 @@ def test_user_create_rejects_non_slug_usernames(username: str) -> None:
         UserRegister(email="test@example.com", password=VALID_PASSWORD, username=username)
 
 
-def test_reserved_usernames_are_rejected_after_normalization() -> None:
-    """Reserved usernames should be checked after case and whitespace normalization."""
+@pytest.mark.parametrize("schema", [UserRegister, TrustedUserCreate, UserUpdate])
+def test_reserved_usernames_are_rejected_after_normalization(
+    schema: type[UserRegister | TrustedUserCreate | UserUpdate],
+) -> None:
+    """Every schema that sets a username checks the reserved list after normalization."""
     with pytest.raises(ValidationError, match="reserved username"):
-        UserRegister(email="test@example.com", password=VALID_PASSWORD, username="  Admin  ")
+        schema(email="test@example.com", password=VALID_PASSWORD, username="  Admin  ")
 
 
 @pytest.mark.parametrize("field_name", ["organization_id", "organization"])

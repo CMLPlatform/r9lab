@@ -9,7 +9,7 @@ from fastapi_users.exceptions import UserNotExists
 from app.api.auth.exceptions import RefreshTokenUserInactiveError
 from app.api.auth.schemas import RefreshTokenResponse
 from app.api.auth.services import session_flow
-from app.api.auth.services.auth_backends import AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME
+from app.api.auth.services.auth_backends import AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME, SESSION_LOGOUT_CLEAR_SITE_DATA
 from app.api.common.audit import AuditAction, AuditContext
 
 
@@ -116,7 +116,7 @@ async def test_logout_session_clears_cookies_storage_and_audits() -> None:
     strategy.destroy_token.assert_awaited_once_with("auth-token", user)
     # The refresh token (not the access token) is what must be blacklisted on logout.
     blacklist.assert_awaited_once_with(redis, "refresh-token")
-    assert response.headers["Clear-Site-Data"] == session_flow.SESSION_LOGOUT_CLEAR_SITE_DATA
+    assert response.headers["Clear-Site-Data"] == SESSION_LOGOUT_CLEAR_SITE_DATA
     assert any(header.startswith(f"{AUTH_COOKIE_NAME}=") for header in response.headers.getlist("set-cookie"))
     assert any(header.startswith(f"{REFRESH_COOKIE_NAME}=") for header in response.headers.getlist("set-cookie"))
     audit_event.assert_called_once_with(
@@ -145,5 +145,5 @@ async def test_revoke_all_sessions_revokes_clears_and_audits() -> None:
         await session_flow.revoke_all_sessions(response=response, current_user=user, redis=redis)
 
     revoke_all.assert_awaited_once_with(redis, user.id)
-    assert response.headers["Clear-Site-Data"] == session_flow.SESSION_LOGOUT_CLEAR_SITE_DATA
+    assert response.headers["Clear-Site-Data"] == SESSION_LOGOUT_CLEAR_SITE_DATA
     audit_event.assert_called_once_with(user.id, AuditAction.SESSIONS_REVOKED, "auth_session", user.id)

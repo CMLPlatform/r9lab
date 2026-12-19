@@ -29,7 +29,7 @@ it, so set `ENVIRONMENT=dev` in `.env.dev` or export it in your shell.
 ## Common Commands
 
 ```bash
-just check         # lint + typecheck
+just check         # lint, typecheck, format check, freshness of OpenAPI, data-model and email output
 just test          # run all tests
 just test-unit     # fast unit tests
 just test-cov      # tests with coverage

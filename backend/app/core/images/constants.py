@@ -4,7 +4,6 @@ from PIL import Image as PILImage
 from PIL.Image import Resampling
 
 __all__ = [
-    "ALLOWED_IMAGE_MIME_TYPES",
     "FORMAT_JPEG",
     "FORMAT_MPO",
     "FORMAT_WEBP",
@@ -32,16 +31,6 @@ MAX_IMAGE_DIMENSION = 10_000
 # and the storage re-save holds two of them (source and rotated copy).
 MAX_IMAGE_PIXELS = 50_000_000
 PILImage.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
-ALLOWED_IMAGE_MIME_TYPES: frozenset[str] = frozenset(
-    {
-        "image/bmp",
-        "image/gif",
-        "image/jpeg",
-        "image/png",
-        "image/tiff",
-        "image/webp",
-    }
-)
 # 1600 is the widest: a viewer that needs more, such as a full-screen lightbox on a 3x
 # phone, takes the original instead.
 THUMBNAIL_WIDTHS: tuple[int, ...] = (200, 800, 1600)

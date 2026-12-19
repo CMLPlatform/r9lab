@@ -23,7 +23,6 @@ def _mounted_uploads_client(tmp_path, monkeypatch) -> tuple[httpx.AsyncClient, P
     images.mkdir()
     static.mkdir()
 
-    monkeypatch.setattr(settings, "uploads_path", uploads)
     monkeypatch.setattr(settings, "file_storage_path", files)
     monkeypatch.setattr(settings, "image_storage_path", images)
     monkeypatch.setattr(settings, "static_files_path", static)

@@ -21,17 +21,13 @@ class _BaseStorageType(TypeDecorator):
     impl = Unicode
     cache_ok = True
 
-    def __init__(self, storage: BaseStorage, *args: object, **kwargs: object) -> None:
-        self.storage = storage
-        super().__init__(*args, **kwargs)
-
     def process_bind_param(self, value: UploadValue | None, dialect: Dialect) -> str | None:
         """Persist an uploaded value and return the stored file name."""
         del dialect
         if value is None:
             return value
         if isinstance(value, str):
-            return self.storage.get_name(value)
+            return BaseStorage.get_name(value)
 
         file_obj = value.file
         if len(file_obj.read(1)) != 1:
@@ -53,9 +49,6 @@ class FileType(_BaseStorageType):
 
     cache_ok = True
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        super().__init__(_get_file_storage(), *args, **kwargs)
-
     def _process_upload_value(self, value: UploadValue, file_obj: BinaryIO) -> str:
         file = StorageFile(name=value.filename, storage=_get_file_storage())
         file.write(file=file_obj)
@@ -73,9 +66,6 @@ class ImageType(_BaseStorageType):
     """SQLAlchemy column type that stores images on the configured storage backend."""
 
     cache_ok = True
-
-    def __init__(self, *args: object, **kwargs: object) -> None:
-        super().__init__(_get_image_storage(), *args, **kwargs)
 
     def _process_upload_value(self, value: UploadValue, file_obj: BinaryIO) -> str:
         validate_image_file(file_obj)

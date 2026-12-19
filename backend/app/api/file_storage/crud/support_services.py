@@ -36,7 +36,7 @@ from app.api.file_storage.upload_security import scan_upload_or_raise
 from app.core.config.core import settings
 from app.core.images import generate_thumbnails, image_resize_limiter, process_image_for_storage
 
-from .support_paths import delete_file_from_storage, delete_image_from_storage, stored_file_path
+from .support_paths import stored_file_path, unlink_stored_media
 from .support_types import StorageCreateSchema, StorageModel
 from .support_uploads import (
     build_storage_instance,
@@ -231,16 +231,7 @@ class StoredMediaService[StorageModelT: StorageModel, CreateSchemaT: StorageCrea
         await db.delete(db_item)
         await release_product_upload_quota_for_media(db, db_item)
         await db.commit()
-
-        # Backend deletes are idempotent for a missing object, so no path gating (None on S3).
-        # The row is already gone, so a storage failure is logged rather than failing the delete.
-        try:
-            if isinstance(db_item, Image):
-                await delete_image_from_storage(db_item)
-            else:
-                await delete_file_from_storage(db_item)
-        except OSError:
-            logger.warning("Storage cleanup failed for an already-deleted %s row.", self.model.__name__, exc_info=True)
+        await unlink_stored_media([db_item])
 
 
 async def _validate_file_upload(payload: FileCreate, _caps_role: UserRole) -> int:
