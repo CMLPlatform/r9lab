@@ -23,8 +23,8 @@
     "test:links": "linkinator ./dist --verbosity error --skip 'mailto:*' --skip 'images/og.png' --skip 'universiteitleiden.nl' --skip 'doi.org' --skip 'github.com/CMLPlatform/r9lab/blob/'"
   },
   "dependencies": {
-    "@astrojs/markdown-satteri": "0.4.10",
-    "@astrojs/starlight": "0.43.2",
+    "@astrojs/markdown-satteri": "0.5.0",
+    "@astrojs/starlight": "0.43.3",
     "@mermaid-js/layout-elk": "^1.0.0",
     "@scalar/api-reference": "^1.78.1",
     "astro": "catalog:",
