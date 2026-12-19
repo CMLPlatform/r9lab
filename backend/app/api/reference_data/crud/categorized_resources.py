@@ -102,7 +102,7 @@ async def create_categorized_reference[ResourceT: CategorizedReference, LinkT: C
             link_model=spec.category_link_model,
         )
 
-    return await commit_and_refresh(db, db_parent, add_before_commit=False)
+    return await commit_and_refresh(db, db_parent)
 
 
 async def _require_not_in_use[ResourceT: CategorizedReference, LinkT: CategoryLink](
