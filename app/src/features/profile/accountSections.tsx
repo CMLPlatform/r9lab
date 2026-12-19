@@ -21,13 +21,7 @@ import type { useProfileScreen } from '@/features/profile/useProfileScreen';
 import type { User } from '@/types/User';
 
 export type AccountSectionKey =
-  | 'preferences'
-  | 'integrations'
-  | 'security'
-  | 'data'
-  | 'admin'
-  | 'about'
-  | 'danger';
+  'preferences' | 'integrations' | 'security' | 'data' | 'admin' | 'about' | 'danger';
 
 export type AccountSectionContext = ReturnType<typeof useProfileScreen> & {
   onManageCameras: () => void;

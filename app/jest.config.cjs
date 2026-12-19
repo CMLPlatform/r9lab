@@ -19,7 +19,7 @@ const base = {
   testPathIgnorePatterns: ['/node_modules/', '/e2e/'],
   setupFiles: [...(expoPreset.setupFiles ?? []), '<rootDir>/config/setup.node.ts'],
   transformIgnorePatterns: [
-    'node_modules/(?!(?:.pnpm/.*?/node_modules/)?((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|@unimodules/.*|unimodules|sentry-expo|native-base|react-native-svg|standard-navigation|msw|@msw/.*|@mswjs|cookie|tough-cookie|@open-draft/.*|until-async|rettime|@rn-primitives/.*|lucide-react-native|uniwind))',
+    'node_modules/(?!(?:.pnpm/.*?/node_modules/)?((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|@unimodules/.*|unimodules|sentry-expo|native-base|react-native-svg|css-what|standard-navigation|msw|@msw/.*|@mswjs|cookie|tough-cookie|@open-draft/.*|until-async|rettime|@rn-primitives/.*|lucide-react-native|uniwind))',
   ],
   transform: {
     ...expoPreset.transform,
