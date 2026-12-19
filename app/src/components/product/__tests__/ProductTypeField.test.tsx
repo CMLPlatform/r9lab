@@ -60,12 +60,20 @@ describe('ProductTypeField', () => {
     );
 
   it('picks a type from what the search matches and clears the field', async () => {
+    const lookups: string[][] = [];
+    server.events.on('request:start', ({ request }) => {
+      const names = new URL(request.url).searchParams.getAll('name[in]');
+      if (names.length) lookups.push(names);
+    });
     await renderField();
     await typeQuery('petrol');
 
     await fireEvent.press(await screen.findByRole('button', { name: 'Petroleum products' }));
 
     await waitFor(() => expect(onTypeChange).toHaveBeenCalledWith(77));
+    server.events.removeAllListeners('request:start');
+    // A search match already carries its product type id: no lookup by name.
+    expect(lookups).toEqual([]);
     expect(screen.getByLabelText('Choose a product type').props.value).toBe('');
     // The matches go at once, not after the 300 ms debounce: a second tap must not pick again.
     expect(screen.queryByText('1 match')).toBeNull();
@@ -73,6 +81,8 @@ describe('ProductTypeField', () => {
     expect(screen.getAllByRole('button', { name: 'Petroleum products' })).toHaveLength(1);
     expect(screen.getByText('Suggestions')).toBeOnTheScreen();
     expect(useRecentCategories.getState().recents.map((c) => c.name)).toEqual(['CPV: 09']);
+    // A recent is resolved by name when picked again: a stored id could outlive its row.
+    expect(useRecentCategories.getState().recents[0].productTypeId).toBeUndefined();
   });
 
   it('says when nothing matches and points to browsing', async () => {

@@ -16,6 +16,7 @@ const asItem = (type: ProductTypeOption): CPVCategory => ({
   name: type.name,
   description: type.description ?? '',
   childCount: 0,
+  productTypeId: type.id,
 });
 
 /**
@@ -44,13 +45,14 @@ export function usePickProductType(onSelect: (typeId: number) => boolean | undef
       setPicking(true);
       setPickFailed(false);
       try {
-        // Browse rows carry a category id, not the database product type id: resolve by stored name.
-        const row = (await fetchProductTypesByName([item.name])).find(
-          (option) => option.name === item.name,
-        );
-        if (!row) throw new Error(`No product type named ${item.name}`);
+        // Browse rows and recents carry no product type id: resolve those by stored name.
+        const typeId =
+          item.productTypeId ??
+          (await fetchProductTypesByName([item.name])).find((option) => option.name === item.name)
+            ?.id;
+        if (typeId === undefined) throw new Error(`No product type named ${item.name}`);
         if (!live.current) return;
-        if (onSelect(row.id) !== false) recordRecent(item);
+        if (onSelect(typeId) !== false) recordRecent(item);
       } catch {
         if (live.current) setPickFailed(true);
       } finally {

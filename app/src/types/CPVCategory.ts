@@ -7,4 +7,6 @@ export type CPVCategory = {
   description: string;
   /** Direct subcategories to browse into; 0 for a leaf or a product type. */
   childCount: number;
+  /** The database product type id, when the row came from the product type table. */
+  productTypeId?: number;
 };
