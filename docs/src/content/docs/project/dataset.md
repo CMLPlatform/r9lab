@@ -13,7 +13,7 @@ Expected data elements:
 
 - product metadata
 - component hierarchies
-- images and possibly video-linked records
+- images
 - material and category annotations
 - measurements and observational notes
 

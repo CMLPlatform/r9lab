@@ -383,7 +383,7 @@ class ReleaseMetadata:
     # collectively and appear only as pseudonymous codes.
     named_lab_contributors: tuple[str, ...] = ("Oskar Imiolek",)
     creators: tuple[Creator, ...] = (
-        Creator("Van Lierde", "Simon", "https://orcid.org/0009-0006-6953-909X"),
+        Creator("van Lierde", "Simon", "https://orcid.org/0009-0006-6953-909X"),
         Creator("Donati", "Franco", "https://orcid.org/0000-0002-8287-2413"),
     )
 
@@ -1642,8 +1642,9 @@ def exif_tags(img: PILImage.Image) -> dict[int, Any]:
 def exif_violations(path: Path) -> list[int]:
     """Return the EXIF tag ids in *path* that are outside the preserved allowlist.
 
-    This is the backstop for multi-frame images, which skip EXIF processing at ingest by
-    design and can therefore still carry GPS coordinates and vendor MakerNote blocks.
+    Ingest already reduces EXIF to this allowlist, and drops it entirely from animations
+    (``app.core.images.processing``). This check is the backstop that proves no archived
+    image kept a GPS coordinate, MakerNote block or serial number.
     """
     try:
         with PILImage.open(path) as img:
@@ -1990,8 +1991,9 @@ async def _read_inventory(rules: SelectionRules) -> list[dict[str, Any]]:
 def inventory(destination: Path | None, rules: SelectionRules = SelectionRules()) -> None:
     """Report what a release would contain and exit without writing an archive.
 
-    Read-only by construction: it needs no pseudonymisation salt, takes no owner selection,
-    and writes nothing but the summary it is asked for.
+    Read-only by construction: it needs no pseudonymisation salt and writes nothing but the
+    summary it is asked for. The selection flags (``--owner``, the exclusions) apply as they
+    would to a build.
     """
     report = render_inventory_csv(asyncio.run(_read_inventory(rules)))
     if destination is None:

@@ -4,9 +4,10 @@ title: Terms of use
 description: The terms you agree to when you contribute records, images, or notes to R9lab.
 # `version` pairs with CURRENT_TERMS_VERSION in backend/app/api/auth/terms.py;
 # tests/test_terms_version.py fails if they drift. Bump both when the wording
-# changes materially (a typo fix needs no bump). The version is recorded once,
-# at registration, and scopes consent in the dataset release script; there is
-# no re-prompt.
+# changes materially (a typo fix needs no bump). The version is recorded at
+# registration, or through the in-app prompt (POST /me/accept-terms) for accounts
+# below MINIMUM_RELEASE_TERMS_VERSION, and scopes consent in the dataset release
+# script. A bump alone prompts nobody: the prompt keys on that minimum.
 version: 1
 meta: "Version 1 · Last updated: September 28, 2026"
 intro: These terms cover what you contribute to R9lab and how it may be used.
