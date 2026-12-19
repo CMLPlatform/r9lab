@@ -47,6 +47,8 @@ TIMEOUT = httpx.Timeout(30.0, read=600.0, write=600.0)
 # Zenodo bucket PUTs overwrite the same key, so a retry cannot duplicate a file.
 UPLOAD_ATTEMPTS = 3
 UPLOAD_BACKOFF_SECONDS = 2.0
+# Zenodo's per-record file limit (help.zenodo.org/docs/deposit/manage-files).
+ZENODO_MAX_FILES = 100
 
 
 def read_token(sandbox: bool) -> str:  # noqa: FBT001  # single flag, mirrors the CLI switch
@@ -120,6 +122,9 @@ def release_files(directory: Path) -> list[Path]:
     missing = [path for path in files if not path.is_file()]
     if missing:
         msg = f"Missing release files: {', '.join(str(path) for path in missing)}"
+        raise SystemExit(msg)
+    if len(files) > ZENODO_MAX_FILES:
+        msg = f"{directory} holds {len(files)} files; a Zenodo record takes at most {ZENODO_MAX_FILES}."
         raise SystemExit(msg)
     if PLACEHOLDER_DOI in (directory / "croissant.json").read_text(encoding="utf-8"):
         msg = (

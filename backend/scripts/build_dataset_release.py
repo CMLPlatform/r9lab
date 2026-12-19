@@ -4,7 +4,7 @@ Output layout (``--out``)::
 
     records.parquet          in-scope records, owner identity pseudonymised
     record_materials.parquet bill-of-materials rows for those records
-    images/                  image files, content-addressed names
+    images.zip               image files under images/, content-addressed names
     manifest.csv             image file -> record id, checksum, dimensions
     reference/               frozen taxonomy, categories, materials, product types, units
     README.md LICENSE.txt CITATION.cff CONTRIBUTORS.md CHANGELOG.md croissant.json
@@ -43,12 +43,13 @@ import re
 import shutil
 import statistics
 import sys
+import zipfile
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from enum import Enum
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from pathlib import Path, PurePosixPath
+from typing import IO, TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -278,9 +279,13 @@ def field_description(field: pa.Field) -> str:
 
 # NOTE: manifest.csv, SHA256SUMS and review/ stay plain text: humans grep them.
 MANIFEST_FILE = "manifest.csv"
+# One archive instead of one file per photograph: a Zenodo record takes at most 100 files.
+IMAGES_ARCHIVE = "images.zip"
+# A fixed member timestamp, so the same images always give the same archive bytes.
+_ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 # (column, Croissant type, description), in file order.
 MANIFEST_FIELDS = (
-    ("file", "sc:Text", "Image path inside the archive."),
+    ("file", "sc:Text", "Image path inside images.zip."),
     ("record_id", "sc:Integer", "Record the image shows (records.parquet id)."),
     ("sha256", "sc:Text", "SHA-256 of the image file; also its file name."),
     ("width", "sc:Integer", "Width in pixels."),
@@ -828,49 +833,54 @@ async def export_record_materials(session: AsyncSession, record_ids: set[int]) -
     return [dict(row._mapping) for row in (await session.execute(statement)).all()]  # noqa: SLF001
 
 
-async def export_images(session: AsyncSession, record_ids: set[int], images_dir: Path) -> list[dict[str, Any]]:
-    """Copy in-scope product images into *images_dir* under content-addressed names.
+async def export_images(session: AsyncSession, record_ids: set[int], archive: Path) -> list[dict[str, Any]]:
+    """Write in-scope product images into the zip *archive* under content-addressed names.
 
     Returns the manifest rows. A name collision means two records share byte-identical
-    pixels, so the copy is skipped and both records point at the one file.
+    pixels, so the copy is skipped and both records point at the one file. Members are
+    stored uncompressed: photographs are already compressed.
     """
     # NOTE: blocking filesystem IO throughout; one-shot CLI, no event loop to starve.
-    images_dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240
     statement = (
         select(Image)
         .where(Image.parent_type == MediaParentType.PRODUCT, Image.parent_id.in_(record_ids))
         .order_by(Image.created_at, Image.id)
     )
     manifest: list[dict[str, Any]] = []
-    for image in (await session.execute(statement)).scalars().all():
-        path = stored_file_path(image)
-        if path is None:
-            logger.warning("Image %s is not on local storage; skipping", image.id)
-            continue
-        try:
-            payload = path.read_bytes()
-        except OSError:
-            logger.exception("Could not read image %s; skipping", image.id)
-            continue
-        digest = hashlib.sha256(payload).hexdigest()
-        suffix = Path(image.filename).suffix.lower() or ".jpg"
-        target = images_dir / f"{digest}{suffix}"
-        if not target.exists():
-            target.write_bytes(payload)
-        with PILImage.open(target) as opened:
-            width, height = opened.size
-            image_format = opened.format or ""
-        manifest.append(
-            {
-                "file": f"images/{target.name}",
-                "record_id": image.parent_id,
-                "sha256": digest,
-                "width": width,
-                "height": height,
-                "bytes": len(payload),
-                "format": image_format,
-            }
-        )
+    written: set[str] = set()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for image in (await session.execute(statement)).scalars().all():
+            path = stored_file_path(image)
+            if path is None:
+                logger.warning("Image %s is not on local storage; skipping", image.id)
+                continue
+            try:
+                payload = path.read_bytes()
+            except OSError:
+                logger.exception("Could not read image %s; skipping", image.id)
+                continue
+            digest = hashlib.sha256(payload).hexdigest()
+            suffix = Path(image.filename).suffix.lower() or ".jpg"
+            name = f"images/{digest}{suffix}"
+            if name not in written:
+                member = zipfile.ZipInfo(name, date_time=_ZIP_EPOCH)
+                member.external_attr = 0o644 << 16
+                bundle.writestr(member, payload)
+                written.add(name)
+            with PILImage.open(io.BytesIO(payload)) as opened:
+                width, height = opened.size
+                image_format = opened.format or ""
+            manifest.append(
+                {
+                    "file": name,
+                    "record_id": image.parent_id,
+                    "sha256": digest,
+                    "width": width,
+                    "height": height,
+                    "bytes": len(payload),
+                    "format": image_format,
+                }
+            )
     return manifest
 
 
@@ -1011,7 +1021,7 @@ are left out.
 | --- | --- |
 | `records.parquet` | One row per record (a product or one of its components). |
 | `record_materials.parquet` | Bill-of-materials rows linking records to `reference/materials.parquet`. |
-| `images/` | Photographs, named by the SHA-256 of their own bytes. |
+| `images.zip` | Photographs under `images/`, each named by the SHA-256 of its own bytes. |
 | `manifest.csv` | Image file to record id, with checksum and pixel dimensions. |
 | `reference/` | Frozen taxonomy, categories, materials, product types and units. |
 | `croissant.json` | MLCommons Croissant description of this release. |
@@ -1183,7 +1193,7 @@ def render_changelog(meta: ReleaseMetadata, stats: BuildStats) -> str:
 
 - First public release: {stats.records} records and {stats.images} images from contributors
   who accepted the contributor terms, licensed under {meta.licence_name}.
-- Tabular records plus an image tree. This is a new, differently scoped release, not a
+- Tabular records plus an image archive. This is a new, differently scoped release, not a
   new version of the PostgreSQL dump (`RELab-pilot-dataset.sql.zst`) that shipped inside
   software release v0.2.0 ({PILOT_DUMP_RELEASE_DOI}); that pilot file stays as it was.
 - Reference tables (taxonomy, categories, materials, product types, units) are frozen into
@@ -1258,7 +1268,7 @@ CROISSANT_CONFORMS_TO = "http://mlcommons.org/croissant/1.1"
 CROISSANT_RAI_CONFORMS_TO = "http://mlcommons.org/croissant/RAI/1.0"
 IMAGE_FILE_SET = "image-files"
 # Every file croissant.json describes one by one, each with its SHA-256.
-CROISSANT_FILES = (*(table.path for table in RELEASE_TABLES), MANIFEST_FILE)
+CROISSANT_FILES = (*(table.path for table in RELEASE_TABLES), MANIFEST_FILE, IMAGES_ARCHIVE)
 
 
 def _record_set_id(table: ReleaseTable) -> str:
@@ -1434,16 +1444,22 @@ def render_croissant(
     *digests* maps each path in CROISSANT_FILES to its SHA-256; *image_formats* lists the
     media types the image files use.
     """
-    tables = {table.path: table for table in RELEASE_TABLES}
+    descriptions = {table.path: table.description for table in RELEASE_TABLES} | {
+        MANIFEST_FILE: "Image file to record lookup.",
+        IMAGES_ARCHIVE: "Zip archive holding every photograph.",
+    }
+    formats = {".csv": "text/csv", ".zip": "application/zip"}
     distribution: list[dict[str, Any]] = [
         {
             "@type": "cr:FileObject",
             "@id": path,
             "name": path,
-            "description": tables[path].description if path in tables else "Image file to record lookup.",
+            "description": descriptions[path],
             "contentUrl": path,
             "encodingFormat": (
-                [PARQUET_MEDIA_TYPE, PARQUET_LEGACY_MEDIA_TYPE] if path.endswith(PARQUET_SUFFIX) else "text/csv"
+                [PARQUET_MEDIA_TYPE, PARQUET_LEGACY_MEDIA_TYPE]
+                if path.endswith(PARQUET_SUFFIX)
+                else formats[Path(path).suffix]
             ),
             "sha256": digests[path],
         }
@@ -1455,6 +1471,7 @@ def render_croissant(
             "@id": IMAGE_FILE_SET,
             "name": IMAGE_FILE_SET,
             "description": "Photographs, named by the SHA-256 of their own bytes; manifest.csv lists each digest.",
+            "containedIn": {"@id": IMAGES_ARCHIVE},
             "encodingFormat": list(image_formats),
             "includes": "images/*",
         }
@@ -1646,7 +1663,7 @@ def exif_tags(img: PILImage.Image) -> dict[int, Any]:
     return tags
 
 
-def exif_violations(path: Path) -> list[int]:
+def exif_violations(path: Path | IO[bytes]) -> list[int]:
     """Return the EXIF tag ids in *path* that are outside the preserved allowlist.
 
     This is the backstop for multi-frame images, which skip EXIF processing at ingest by
@@ -1697,20 +1714,35 @@ def verify(root: Path) -> list[str]:
                 f"{path.name}: leaked value {value!r}" for value in forbidden_values(parquet_cell_text(table))
             ]
 
-    images = sorted((root / "images").glob("*"))
-    for path in images:
-        violations += [f"{path.name}: EXIF tag 0x{tag:04X} outside the allowlist" for tag in exif_violations(path)]
+    # SHA256SUMS covers the archive as one file, so each image is checked here.
+    image_digests: dict[str, str] = {}
+    if (root / IMAGES_ARCHIVE).is_file():
+        with zipfile.ZipFile(root / IMAGES_ARCHIVE) as bundle:
+            for name in bundle.namelist():
+                payload = bundle.read(name)
+                image_digests[name] = hashlib.sha256(payload).hexdigest()
+                violations += [
+                    f"{PurePosixPath(name).name}: EXIF tag 0x{tag:04X} outside the allowlist"
+                    for tag in exif_violations(io.BytesIO(payload))
+                ]
+    else:
+        violations.append(f"{IMAGES_ARCHIVE} is missing")
 
     records = read_parquet(root / "records.parquet")
     manifest = read_csv(root / "manifest.csv")
     materials_used = read_parquet(root / "record_materials.parquet")
     record_ids = {_key(row["id"]) for row in records}
-    image_files = {f"images/{path.name}" for path in images}
 
-    violations += [f"manifest: {row['file']} is not in images/" for row in manifest if row["file"] not in image_files]
+    for row in manifest:
+        if row["file"] not in image_digests:
+            violations.append(f"manifest: {row['file']} is not in {IMAGES_ARCHIVE}")
+        elif image_digests[row["file"]] != row["sha256"]:
+            violations.append(f"manifest: sha256 of {row['file']} does not match the archived file")
     # And the other way round: an image nobody references is an unattributed publication.
     manifest_files = {row["file"] for row in manifest}
-    violations += [f"images: {name} is not listed in manifest.csv" for name in sorted(image_files - manifest_files)]
+    violations += [
+        f"images: {name} is not listed in manifest.csv" for name in sorted(image_digests.keys() - manifest_files)
+    ]
     violations += missing_references(manifest, "record_id", record_ids, "manifest")
     violations += missing_references(records, "parent_id", record_ids, "records")
     violations += missing_references(
@@ -1799,10 +1831,12 @@ def write_review_extracts(
     (review / "free-text-notes.tsv").write_text("".join(f"{line}\n" for line in notes), encoding="utf-8")
 
     rows = []
-    for entry in manifest:
-        reasons = provenance_flags(root / entry["file"], entry["width"], entry["height"])
-        if reasons:
-            rows.append((entry["file"], entry["record_id"], "; ".join(reasons)))
+    with zipfile.ZipFile(root / IMAGES_ARCHIVE) as bundle:
+        for entry in manifest:
+            with bundle.open(entry["file"]) as image:
+                reasons = provenance_flags(image, entry["width"], entry["height"])
+            if reasons:
+                rows.append((entry["file"], entry["record_id"], "; ".join(reasons)))
     write_csv(review / "provenance-candidates.csv", ("file", "record_id", "reasons"), rows)
     write_csv(
         review / "excluded-records.csv",
@@ -1817,7 +1851,7 @@ _ASPECT_TOLERANCE = 0.02
 _UNIFORM_BORDER_STDDEV = 6.0
 
 
-def provenance_flags(path: Path, width: int, height: int) -> list[str]:
+def provenance_flags(path: Path | IO[bytes], width: int, height: int) -> list[str]:
     """Return reasons why *path* may not be an in-house teardown photograph.
 
     Heuristics only, and loose: this surfaces candidates for a
@@ -2033,7 +2067,7 @@ async def _build(out: Path, rules: SelectionRules, salt: str, meta: ReleaseMetad
         records = pseudonymise_owners(selected, salt)
         record_ids = {row["id"] for row in records}
         record_materials = await export_record_materials(session, record_ids)
-        manifest = await export_images(session, record_ids, out / "images")
+        manifest = await export_images(session, record_ids, out / IMAGES_ARCHIVE)
         await export_reference_data(session, out / "reference")
 
     log_exclusion_tally(exclusions)

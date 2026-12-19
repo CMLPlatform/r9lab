@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import tempfile
+import zipfile
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
@@ -15,10 +16,12 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import mlcroissant as mlc
+import mlcroissant._src.operation_graph.operations.extract as mlc_extract
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import yaml
+from etils import epath
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from PIL import Image as PILImage
@@ -36,6 +39,7 @@ from scripts.build_dataset_release import (
     CROISSANT_FILES,
     DEFAULT_EXCLUDED_NAME_WORDS,
     EXCLUSION_HEADER,
+    IMAGES_ARCHIVE,
     INVENTORY_HEADER,
     MATERIALS_SCHEMA,
     MINIMUM_RELEASE_TERMS_VERSION,
@@ -71,6 +75,7 @@ from scripts.build_dataset_release import (
     product_type_label,
     provenance_flags,
     pseudonymise,
+    read_csv,
     read_parquet,
     reject_shared_accounts,
     render_changelog,
@@ -181,8 +186,13 @@ def test_missing_references_accepts_a_fully_resolvable_table() -> None:
 
 
 ### EXIF backstop ###
-def _write_jpeg(path: Path, exif_tags: dict[int, object] | None = None, size: tuple[int, int] = (64, 48)) -> Path:
-    image = PILImage.new("RGB", size, (120, 90, 60))
+def _write_jpeg(
+    path: Path,
+    exif_tags: dict[int, object] | None = None,
+    size: tuple[int, int] = (64, 48),
+    colour: tuple[int, int, int] = (120, 90, 60),
+) -> Path:
+    image = PILImage.new("RGB", size, colour)
     exif = PILImage.Exif()
     for tag, value in (exif_tags or {}).items():
         exif[tag] = value
@@ -469,7 +479,7 @@ def test_croissant_describes_every_release_table() -> None:
     """The file list and record sets come from RELEASE_TABLES, so a new table cannot be missed."""
     document = _croissant()
     files = [entry["@id"] for entry in document["distribution"] if entry["@type"] == "cr:FileObject"]
-    assert files == [table.path for table in RELEASE_TABLES] + ["manifest.csv"]
+    assert files == [table.path for table in RELEASE_TABLES] + ["manifest.csv", IMAGES_ARCHIVE]
     record_sets = {entry["@id"]: entry for entry in document["recordSet"]}
     for table in RELEASE_TABLES:
         fields = record_sets[Path(table.path).stem]["field"]
@@ -520,14 +530,31 @@ def test_mlcroissant_accepts_the_generated_metadata(tmp_path) -> None:
     assert dataset.metadata.ctx.issues.warnings == set()
 
 
-def test_images_record_set_joins_each_photo_to_its_record(tmp_path) -> None:
-    """Reading the images record set yields the photograph and the id of the record it shows."""
-    dataset = mlc.Dataset(jsonld=_minimal_release(tmp_path) / "croissant.json")
+def test_images_record_set_reads_each_photo_from_the_archive(tmp_path, monkeypatch) -> None:
+    """Reading the images record set opens images.zip and joins each photograph to its record."""
+    # mlcroissant extracts into a shared cache keyed by contentUrl and reuses what it finds
+    # there, so every run would otherwise read the first run's images.
+    monkeypatch.setattr(mlc_extract, "EXTRACT_PATH", epath.Path(tmp_path / "extract"))
+    root = _minimal_release(tmp_path)
+    assert not (root / "images").exists()
+    dataset = mlc.Dataset(jsonld=root / "croissant.json")
     rows = list(dataset.records("images"))
     assert len(rows) == 1
     assert rows[0]["images/file"] == b"images/abc.jpg"
     assert rows[0]["images/record_id"] == 1
     assert rows[0]["images/image"].size == (64, 48)
+    assert dataset.metadata.ctx.issues.errors == set()
+    assert dataset.metadata.ctx.issues.warnings == set()
+
+
+def test_croissant_image_files_are_contained_in_the_archive() -> None:
+    """Croissant 1.1 reads the image file set out of the zip that the archive file object names."""
+    document = _croissant()
+    archive = next(entry for entry in document["distribution"] if entry["@id"] == IMAGES_ARCHIVE)
+    image_files = next(entry for entry in document["distribution"] if entry["@type"] == "cr:FileSet")
+    assert archive["@type"] == "cr:FileObject"
+    assert archive["encodingFormat"] == "application/zip"
+    assert image_files["containedIn"] == {"@id": IMAGES_ARCHIVE}
 
 
 def test_verify_rejects_a_croissant_checksum_that_no_longer_matches(tmp_path) -> None:
@@ -599,7 +626,16 @@ def _record(**overrides: Any) -> dict[str, Any]:
     } | overrides
 
 
-def _minimal_release(tmp_path: Path) -> Path:
+def _rezip(root: Path, members: dict[str, Path]) -> None:
+    """Replace the release's images.zip with *members*, then re-render what records its digest."""
+    with zipfile.ZipFile(root / IMAGES_ARCHIVE, "w") as bundle:
+        for name, path in members.items():
+            bundle.write(path, name)
+    write_artefacts(root, ReleaseMetadata(), BuildStats(records=2, images=1, owners=1), {"owner-abc123": 2})
+    write_checksums(root)
+
+
+def _minimal_release(tmp_path: Path, image_exif: dict[int, object] | None = None) -> Path:
     """Build a small but complete release directory without touching a database."""
     root = tmp_path / "release"
     root.mkdir()
@@ -615,12 +651,13 @@ def _minimal_release(tmp_path: Path) -> Path:
         RECORD_MATERIALS_SCHEMA,
         [{"product_id": 1, "material_id": 3, "quantity": 0.5, "unit": "kg"}],
     )
-    (root / "images").mkdir()
-    _write_jpeg(root / "images" / "abc.jpg", {0x010F: "Canon"})
+    photo = _write_jpeg(tmp_path / "abc.jpg", image_exif or {0x010F: "Canon"})
+    with zipfile.ZipFile(root / IMAGES_ARCHIVE, "w") as bundle:
+        bundle.write(photo, "images/abc.jpg")
     write_csv(
         root / "manifest.csv",
         ["file", "record_id", "sha256", "width", "height", "bytes", "format"],
-        [["images/abc.jpg", 1, file_sha256(root / "images" / "abc.jpg"), 64, 48, 1, "JPEG"]],
+        [["images/abc.jpg", 1, file_sha256(photo), 64, 48, 1, "JPEG"]],
     )
     reference = root / "reference"
     reference.mkdir()
@@ -664,9 +701,9 @@ def test_verify_rejects_a_dangling_manifest_reference(tmp_path) -> None:
 def test_verify_rejects_an_image_no_manifest_row_references(tmp_path) -> None:
     """An unreferenced image is an unattributed publication: nothing links it to a record."""
     root = _minimal_release(tmp_path)
-    _write_jpeg(root / "images" / "stray.jpg", {0x010F: "Canon"})
-    write_checksums(root)
-    assert "images: images/stray.jpg is not listed in manifest.csv" in verify(root)
+    stray = _write_jpeg(tmp_path / "stray.jpg", {0x010F: "Canon"})
+    _rezip(root, {"images/abc.jpg": tmp_path / "abc.jpg", "images/stray.jpg": stray})
+    assert verify(root) == ["images: images/stray.jpg is not listed in manifest.csv"]
 
 
 def test_verify_checks_the_header_of_a_table_with_no_rows(tmp_path) -> None:
@@ -757,18 +794,33 @@ def test_verify_accepts_a_category_under_a_supercategory(tmp_path) -> None:
 
 def test_verify_rejects_an_image_with_exif_outside_the_allowlist(tmp_path) -> None:
     """The EXIF backstop runs over the release images, not only in its own unit test."""
-    root = _minimal_release(tmp_path)
-    _write_jpeg(root / "images" / "abc.jpg", {0x010F: "Canon", 0x013B: "A Person"})
-    write_checksums(root)
+    root = _minimal_release(tmp_path, image_exif={0x010F: "Canon", 0x013B: "A Person"})
     assert verify(root) == ["abc.jpg: EXIF tag 0x013B outside the allowlist"]
 
 
 def test_verify_rejects_a_manifest_row_whose_image_is_missing(tmp_path) -> None:
     """A manifest row must point at an image the release actually ships."""
     root = _minimal_release(tmp_path)
-    (root / "images" / "abc.jpg").unlink()
+    _rezip(root, {})
+    assert verify(root) == ["manifest: images/abc.jpg is not in images.zip"]
+
+
+def test_verify_rejects_an_archived_image_whose_digest_differs_from_the_manifest(tmp_path) -> None:
+    """SHA256SUMS covers the archive as a whole, so each image is held to its manifest digest."""
+    root = _minimal_release(tmp_path)
+    other = _write_jpeg(tmp_path / "other.jpg", {0x010F: "Canon"}, colour=(1, 2, 3))
+    _rezip(root, {"images/abc.jpg": other})
+    assert verify(root) == ["manifest: sha256 of images/abc.jpg does not match the archived file"]
+
+
+def test_verify_reports_a_missing_image_archive(tmp_path) -> None:
+    """A release without its archive fails verification instead of raising."""
+    root = _minimal_release(tmp_path)
+    (root / IMAGES_ARCHIVE).unlink()
     write_checksums(root)
-    assert verify(root) == ["manifest: images/abc.jpg is not in images/"]
+    violations = verify(root)
+    assert "images.zip is missing" in violations
+    assert "manifest: images/abc.jpg is not in images.zip" in violations
 
 
 ### Parquet ###
@@ -1073,15 +1125,25 @@ def _db_product(product_id: int, name: str, parent_id: int | None = None) -> dic
     }
 
 
-def _fake_database(monkeypatch: pytest.MonkeyPatch, products: list[dict[str, Any]]) -> None:
+def _fake_database(
+    monkeypatch: pytest.MonkeyPatch, products: list[dict[str, Any]], images: dict[int, Path] | None = None
+) -> None:
     """Point the build at an in-memory database holding *products*.
 
     The product read itself stays real, so the ids come from ``load_records`` exactly as the
-    build takes them. Everything else is stubbed down to what ``verify`` needs.
+    build takes them. *images* maps an image id to its stored file, shown on the first
+    product; with it the image export stays real too. Everything else is stubbed down to
+    what ``verify`` needs.
     """
     rows = [SimpleNamespace(_mapping=row) for row in sorted(products, key=lambda row: row["id"])]
     result = MagicMock()
     result.all.return_value = rows
+    stored = images or {}
+    result.scalars.return_value.all.return_value = [
+        SimpleNamespace(id=image_id, filename=path.name, parent_id=products[0]["id"])
+        for image_id, path in stored.items()
+    ]
+    monkeypatch.setattr(release, "stored_file_path", lambda image: stored[image.id])
     session = MagicMock()
     session.execute = AsyncMock(return_value=result)
 
@@ -1095,8 +1157,8 @@ def _fake_database(monkeypatch: pytest.MonkeyPatch, products: list[dict[str, Any
     async def no_rows(_session: object, *_args: object) -> list[dict[str, Any]]:
         return []
 
-    async def no_images(_session: object, _record_ids: set[int], images_dir: Path) -> list[dict[str, Any]]:
-        images_dir.mkdir(parents=True, exist_ok=True)  # noqa: ASYNC240  # tmp_path, no event loop work to block
+    async def no_images(_session: object, _record_ids: set[int], archive: Path) -> list[dict[str, Any]]:
+        zipfile.ZipFile(archive, "w").close()
         return []
 
     async def reference(_session: object, reference_dir: Path) -> dict[str, set[int]]:
@@ -1114,7 +1176,8 @@ def _fake_database(monkeypatch: pytest.MonkeyPatch, products: list[dict[str, Any
     monkeypatch.setattr(release, "close_async_engine", AsyncMock())
     monkeypatch.setattr(release, "load_owners", owners)
     monkeypatch.setattr(release, "export_record_materials", no_rows)
-    monkeypatch.setattr(release, "export_images", no_images)
+    if images is None:
+        monkeypatch.setattr(release, "export_images", no_images)
     monkeypatch.setattr(release, "export_reference_data", reference)
 
 
@@ -1150,6 +1213,25 @@ def test_stable_id_survives_a_later_release_with_an_added_product(tmp_path, monk
     # This line catches numbering by load order, which the comparison above cannot see.
     assert first == {"Drill": (4, None), "Sander": (9, None), "Sander motor": (15, 9)}
     assert second["Angle grinder"] == (22, None)
+
+
+def test_a_release_of_150_images_stays_within_zenodos_file_limit(tmp_path, monkeypatch) -> None:
+    """Zenodo takes at most 100 files per record, and a lab release holds thousands of photos."""
+    stored = tmp_path / "stored"
+    stored.mkdir()
+    # A 10 x 15 grid of colours, far enough apart that no two photos encode to the same bytes.
+    colours = [(red * 25, green * 16, 60) for green in range(15) for red in range(10)]
+    images = {
+        image_id: _write_jpeg(stored / f"photo-{image_id}.jpg", {0x010F: "Canon"}, colour=colour)
+        for image_id, colour in enumerate(colours)
+    }
+    _fake_database(monkeypatch, [_db_product(4, "Drill")], images)
+    out = tmp_path / "release"
+
+    asyncio.run(build(out, SelectionRules(), "s" * 32, ReleaseMetadata()))
+
+    assert len(read_csv(out / "manifest.csv")) == 150
+    assert len([*iter_archive_files(out), out / CHECKSUM_FILE]) <= 100
 
 
 ### Inventory ###
@@ -1579,6 +1661,7 @@ def test_review_extract_lists_every_excluded_record(tmp_path) -> None:
     """The exclusion list lands in review/, outside the published archive."""
     root = tmp_path / "release"
     root.mkdir()
+    zipfile.ZipFile(root / IMAGES_ARCHIVE, "w").close()
     _, excluded = select_records([_rec(1, name="Test rig")], {"u1": _owner("lab")}, SelectionRules())
     write_review_extracts(root, [], [], excluded)
     extract = root / REVIEW_DIR / "excluded-records.csv"
@@ -1616,12 +1699,31 @@ def test_export_images_copies_local_files_and_skips_remote_ones(tmp_path, monkey
     session = MagicMock()
     session.execute = AsyncMock(return_value=result)
 
-    manifest = asyncio.run(release.export_images(session, {7}, tmp_path / "images"))
+    archive = tmp_path / IMAGES_ARCHIVE
+    manifest = asyncio.run(release.export_images(session, {7}, archive))
 
     assert len(manifest) == 1
     assert manifest[0]["record_id"] == 7
     assert (manifest[0]["width"], manifest[0]["height"]) == (4, 3)
-    assert (tmp_path / manifest[0]["file"]).read_bytes() == source.read_bytes()
+    with zipfile.ZipFile(archive) as bundle:
+        assert bundle.read(manifest[0]["file"]) == source.read_bytes()
+
+
+def test_export_images_writes_the_same_archive_twice(tmp_path, monkeypatch) -> None:
+    """The same images give the same archive bytes, so a rebuilt release keeps its checksums."""
+    source = tmp_path / "stored.jpg"
+    _write_jpeg(source)
+    image = SimpleNamespace(id=1, filename="photo.jpg", parent_id=7)
+    monkeypatch.setattr(release, "stored_file_path", lambda _image: source)
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = [image]
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=result)
+
+    asyncio.run(release.export_images(session, {7}, tmp_path / "first.zip"))
+    asyncio.run(release.export_images(session, {7}, tmp_path / "second.zip"))
+
+    assert file_sha256(tmp_path / "first.zip") == file_sha256(tmp_path / "second.zip")
 
 
 def test_dataset_citation_names_the_software_it_was_exported_from() -> None:
@@ -1823,11 +1925,14 @@ def _write_build(root: Path, build: dict[str, Any]) -> None:
     records = build["records"]
     write_parquet(root / "records.parquet", RECORDS_SCHEMA, records)
     write_parquet(root / "record_materials.parquet", RECORD_MATERIALS_SCHEMA, build["record_materials"])
-    (root / "images").mkdir()
     manifest = []
-    for index, record_id in enumerate(build["photographed"]):
-        image = _write_jpeg(root / "images" / f"{index}.jpg")
-        manifest.append([f"images/{image.name}", record_id, file_sha256(image), 64, 48, image.stat().st_size, "JPEG"])
+    with zipfile.ZipFile(root / IMAGES_ARCHIVE, "w") as bundle:
+        for index, record_id in enumerate(build["photographed"]):
+            image = _write_jpeg(root / f"{index}.jpg")
+            name = f"images/{image.name}"
+            bundle.write(image, name)
+            manifest.append([name, record_id, file_sha256(image), 64, 48, image.stat().st_size, "JPEG"])
+            image.unlink()
     write_csv(root / "manifest.csv", ["file", "record_id", "sha256", "width", "height", "bytes", "format"], manifest)
     reference = root / "reference"
     write_parquet(

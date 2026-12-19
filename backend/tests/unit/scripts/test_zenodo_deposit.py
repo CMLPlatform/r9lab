@@ -205,3 +205,13 @@ def test_deposit_refuses_a_draft_reserved_under_another_doi(tmp_path, monkeypatc
     with pytest.raises(SystemExit, match=r"10\.5281/zenodo\.7654321"):
         deposit(_release_dir(tmp_path), sandbox=True, deposition_id=42)
     assert puts == []
+
+
+def test_release_files_refuses_more_files_than_a_zenodo_record_takes(tmp_path, monkeypatch) -> None:
+    """Zenodo stops at 100 files per record; finding out halfway through an upload is too late."""
+    monkeypatch.setattr(zenodo, "verify", lambda _root: [])
+    root = _release_dir(tmp_path)
+    for index in range(98):
+        (root / f"extra-{index}.txt").write_text("x\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="101 files"):
+        release_files(root)
