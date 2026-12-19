@@ -32,7 +32,6 @@ from .utils import (
     ACCESS_TOKEN_KEY,
     FRONTEND_REDIRECT_URI_KEY,
     OAuth2AuthorizeResponse,
-    OAuthCookieSettings,
     delete_flow_cookies,
 )
 
@@ -54,7 +53,6 @@ def build_oauth_login_router(
     state_secret: SecretType,
     oauth_flow: str,
     redirect_url: str | None = None,
-    cookie_settings: OAuthCookieSettings | None = None,
     *,
     associate_by_email: bool = False,
     is_verified_by_default: bool = False,
@@ -66,7 +64,6 @@ def build_oauth_login_router(
         state_secret=state_secret,
         oauth_flow=oauth_flow,
         redirect_url=redirect_url,
-        cookie_settings=cookie_settings or OAuthCookieSettings(),
     )
     callback_route_name = f"oauth:{oauth_client.name}.{backend.name}.callback"
     oauth2_authorize_callback = authorize_callback_dependency(config, callback_route_name)
