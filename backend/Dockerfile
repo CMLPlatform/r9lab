@@ -57,7 +57,7 @@ COPY app/ app/
 COPY scripts/ scripts/
 COPY data/seed/ data/seed/
 
-RUN mkdir -p logs data/uploads/files data/uploads/images \
+RUN mkdir -p data/uploads/files data/uploads/images \
     && chmod -R 0775 data/uploads
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
