@@ -10,7 +10,6 @@ from scripts.build_dataset_release import (
     CROISSANT_FILES,
     BuildStats,
     ReleaseMetadata,
-    render_citation_cff,
     render_croissant,
 )
 from scripts.zenodo_deposit import (
@@ -19,7 +18,6 @@ from scripts.zenodo_deposit import (
     fetch_deposition,
     main,
     publish,
-    read_citation,
     read_croissant,
     release_files,
     upload_files,
@@ -133,7 +131,7 @@ def test_metadata_is_read_from_the_built_release(tmp_path) -> None:
         render_croissant(meta, BuildStats(records=4), DIGESTS, ["image/jpeg"]), encoding="utf-8"
     )
 
-    metadata = build_metadata({"authors": []}, read_croissant(tmp_path))
+    metadata = build_metadata(read_croissant(tmp_path))
 
     assert metadata["title"] == f"{meta.title} v1.1"
     assert metadata["version"] == "1.1"
@@ -165,19 +163,18 @@ def test_deposit_refuses_a_build_that_still_holds_the_placeholder_doi(tmp_path, 
         deposit(_placeholder_build(tmp_path), sandbox=True, deposition_id=42)
 
 
-def test_zenodo_creators_are_the_citation_file_authors(tmp_path) -> None:
-    """A --credit name in CITATION.cff is a creator on the Zenodo record too."""
+def test_zenodo_creators_are_the_people_the_attribution_names(tmp_path) -> None:
+    """The record's creators and the README's attribution string list the same people."""
     meta = ReleaseMetadata(named_lab_contributors=("Ada Lovelace",), software_version_doi="10.5281/zenodo.111")
-    (tmp_path / "CITATION.cff").write_text(render_citation_cff(meta), encoding="utf-8")
     (tmp_path / "croissant.json").write_text(
         render_croissant(meta, BuildStats(records=1), DIGESTS, ["image/jpeg"]), encoding="utf-8"
     )
 
-    creators = build_metadata(read_citation(tmp_path), read_croissant(tmp_path))["creators"]
+    creators = build_metadata(read_croissant(tmp_path))["creators"]
 
-    assert [creator["name"] for creator in creators] == ["Van Lierde, Simon", "Donati, Franco", "Lovelace, Ada"]
+    assert [creator["name"] for creator in creators] == ["Van Lierde, Simon", "Donati, Franco"]
+    assert all(creator["name"].split(",")[0] in meta.attribution for creator in creators)
     assert creators[0]["orcid"] == "0009-0006-6953-909X"
-    assert "orcid" not in creators[2]
     assert {creator["affiliation"] for creator in creators} == {meta.affiliation}
 
 
@@ -265,7 +262,6 @@ def test_release_files_refuses_the_placeholder_doi_in_any_case(tmp_path, monkeyp
 def test_deposit_uploads_into_a_draft_reserved_under_the_cited_doi(tmp_path, monkeypatch) -> None:
     """DOIs are case-insensitive, so a reservation in upper case still matches the files."""
     monkeypatch.setattr(zenodo, "build_metadata", lambda *_args: {})
-    monkeypatch.setattr(zenodo, "read_citation", lambda _directory: {})
     reserved = {"prereserve_doi": {"doi": "10.5281/ZENODO.1234567"}}
     sent = _fake_zenodo(monkeypatch, reserved, held=["README.md"], after_put=reserved)
     deposit(_release_dir(tmp_path), sandbox=True, deposition_id=42)
@@ -276,7 +272,6 @@ def test_deposit_uploads_into_a_draft_reserved_under_the_cited_doi(tmp_path, mon
 def test_deposit_stops_when_the_metadata_update_drops_the_reserved_doi(tmp_path, monkeypatch) -> None:
     """The metadata PUT replaces the draft's metadata, and a lost reservation must not reach --publish."""
     monkeypatch.setattr(zenodo, "build_metadata", lambda *_args: {})
-    monkeypatch.setattr(zenodo, "read_citation", lambda _directory: {})
     _fake_zenodo(monkeypatch, RESERVED, after_put={})
     with pytest.raises(SystemExit, match="no reserved DOI"):
         deposit(_release_dir(tmp_path), sandbox=True, deposition_id=42)

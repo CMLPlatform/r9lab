@@ -29,11 +29,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
-import yaml
 
 from app.core.env import get_secrets_dir
 from app.core.logging import setup_logging
-from scripts.build_dataset_release import PLACEHOLDER_DOI, REVIEW_DIR, iter_archive_files, verify
+from scripts.build_dataset_release import PLACEHOLDER_DOI, REVIEW_DIR, ReleaseMetadata, iter_archive_files, verify
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -69,32 +68,26 @@ def read_croissant(directory: Path) -> dict[str, Any]:
     return json.loads((directory / "croissant.json").read_text(encoding="utf-8"))
 
 
-def read_citation(directory: Path) -> dict[str, Any]:
-    """Return the built release's CITATION.cff."""
-    return yaml.safe_load((directory / "CITATION.cff").read_text(encoding="utf-8"))
-
-
-def zenodo_creator(author: Mapping[str, str]) -> dict[str, str]:
-    """Return one Zenodo creator for a CITATION.cff author entry."""
-    name = author.get("name") or f"{author['family-names']}, {author['given-names']}"
-    creator = {"name": name, "affiliation": author["affiliation"]}
-    if orcid := author.get("orcid"):
-        creator["orcid"] = orcid.rsplit("/", 1)[-1]
-    return creator
-
-
-def build_metadata(citation: Mapping[str, Any], croissant: Mapping[str, Any]) -> dict[str, Any]:
+def build_metadata(croissant: Mapping[str, Any]) -> dict[str, Any]:
     """Return the Zenodo deposition metadata for a built release.
 
-    Everything is read from the release's own files, so the record describes the archive it
-    holds: the creators from CITATION.cff (with any --credit names the build added), the
-    rest from croissant.json.
+    What depends on the data or on the build flags is read from the release's croissant.json,
+    so the record describes the archive it holds. The creators are the people the attribution
+    string names (ReleaseMetadata.creators); named lab contributors stay in CITATION.cff only.
     """
+    meta = ReleaseMetadata()
     return {
         "title": f"{croissant['name']} v{croissant['version']}",
         "upload_type": "dataset",
         "description": croissant["description"],
-        "creators": [zenodo_creator(author) for author in citation["authors"]],
+        "creators": [
+            {
+                "name": f"{creator.family_names}, {creator.given_names}",
+                "affiliation": meta.affiliation,
+                "orcid": creator.orcid.rsplit("/", 1)[-1],
+            }
+            for creator in meta.creators
+        ],
         "license": "cc-by-4.0",
         "access_right": "open",
         "version": croissant["version"],
@@ -220,7 +213,7 @@ def deposit(directory: Path, *, sandbox: bool, deposition_id: int) -> dict[str, 
         upload_files(client, deposition["links"]["bucket"], directory, files)
         response = client.put(
             f"{base}/deposit/depositions/{deposition_id}",
-            json={"metadata": build_metadata(read_citation(directory), croissant)},
+            json={"metadata": build_metadata(croissant)},
         )
         response.raise_for_status()
         # The PUT replaces the draft's metadata; the reservation must survive it.

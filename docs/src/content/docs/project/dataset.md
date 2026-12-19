@@ -82,8 +82,9 @@ The release metadata follows the
    stay stable across versions. The build refuses a salt shorter than 32 characters; make one
    with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 1. `just release-deposit --dir dist/dataset-vX.Y --deposition <draft id>` uploads the release into
-   that draft and sets its metadata, creators included, from the release's own `CITATION.cff` and
-   `croissant.json`. It refuses a build that still holds the placeholder DOI, a draft with no reserved
+   that draft and sets its metadata from the release's own `croissant.json`. The Zenodo creators
+   are the people the attribution string names; named lab contributors appear in `CITATION.cff`
+   only. It refuses a build that still holds the placeholder DOI, a draft with no reserved
    DOI or another one, and a draft holding files that are not in the release, such as those a
    "New version" draft copies from the previous version: delete them in the web UI first. Run it
    again with the same draft id to resume an interrupted upload. The token is read from

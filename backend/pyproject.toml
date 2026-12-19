@@ -87,8 +87,8 @@
     "polyfactory>=2.15.0", # Modern factories with Pydantic v2 support
   ]
 
-  # Typed-table writer, Croissant validator and CITATION.cff reader for the dataset release scripts
-  dataset-release = ["mlcroissant>=1.1.1", "pyarrow>=21.0.0", "pyyaml>=6.0.2"]
+  # Typed-table writer and Croissant validator for the one-off dataset release build script
+  dataset-release = ["mlcroissant>=1.1.1", "pyarrow>=21.0.0"]
 
   # Heavy deps for scripts/plugins/r9cam/webcam_fake_camera.py (local dev only)
   fake-camera = ["opencv-python-headless>=4.0", "websockets>=14.0"]
