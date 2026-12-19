@@ -513,7 +513,6 @@
 2 app.core.images.urls.x_build_thumbnail_urls_for
 3 app.core.images.validation.x_validate_animation_pixels
 3 app.core.images.validation.x_validate_image_file
-2 app.core.images.validation.x_validate_image_mime_type
 13 app.core.lifecycle.x__core_shutdown_steps
 12 app.core.lifecycle.x_ensure_storage_directories
 1 app.core.lifecycle.x__initialize_cache_services

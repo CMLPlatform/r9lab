@@ -5,12 +5,10 @@ from typing import TYPE_CHECKING
 from PIL import Image as PILImage
 from PIL import UnidentifiedImageError
 
-from .constants import ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS
+from .constants import MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS
 
 if TYPE_CHECKING:
     from typing import BinaryIO
-
-    from fastapi import UploadFile
 
 
 def validate_image_dimensions(
@@ -53,17 +51,6 @@ def validate_animation_pixels(img: PILImage.Image) -> None:
             f"allowed {MAX_IMAGE_PIXELS} pixels across all frames."
         )
         raise ValueError(msg)
-
-
-def validate_image_mime_type(file: UploadFile | None) -> UploadFile | None:
-    """Validate the uploaded image MIME type."""
-    if file is None:
-        return file
-    if file.content_type not in ALLOWED_IMAGE_MIME_TYPES:
-        allowed_types = ", ".join(sorted(ALLOWED_IMAGE_MIME_TYPES))
-        msg = f"Invalid file type: {file.content_type}. Allowed types: {allowed_types}"
-        raise ValueError(msg)
-    return file
 
 
 def validate_image_file(file: BinaryIO) -> None:
