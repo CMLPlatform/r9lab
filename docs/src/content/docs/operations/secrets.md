@@ -30,6 +30,23 @@ process reads. The API does not get the migration or backup role password, or th
 superuser password. The application, migration and backup roles are separate PostgreSQL users, and
 the application role does not own the schema.
 
+The iFixit lookup is optional. Its key is read by the API alone, from `IFIXIT_API_KEY` or
+`/run/secrets/ifixit_api_key`. In Compose, mount it as an API-only secret using the
+[host-local override](/operations/security/#denial-of-service-controls):
+
+```yaml
+services:
+  api:
+    secrets:
+      - ifixit_api_key
+secrets:
+  ifixit_api_key:
+    file: ./secrets/${ENVIRONMENT}/ifixit_api_key
+```
+
+With no key, product pages offer the iFixit search link and still show Open Repair Data outcomes.
+To turn lookup off, remove the mount from the override or empty the mounted file, then recreate the API service.
+
 ## What rotation means
 
 - Rotating an app secret means replacing its file and restarting the service. Rotating

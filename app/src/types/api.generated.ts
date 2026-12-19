@@ -2404,6 +2404,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/products/{product_id}/repair-outcomes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Open Repair Data outcomes for a base product type
+     * @description Return outcomes from repair events for the product type, or null if no category matches.
+     */
+    get: operations['get_product_repair_outcomes_v1_products__product_id__repair_outcomes_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/products/{product_id}/repair-guides': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get iFixit guides for a base product
+     * @description Return the first matches by brand and model, product name, or type.
+     *
+     *     A known model or specific name must match the guide's device. The result is null if
+     *     there is no search term. The search link is available even when iFixit is down
+     *     (`unavailable`) or the server has no API key (`link_only`).
+     */
+    get: operations['get_product_repair_guides_v1_products__product_id__repair_guides_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/plugins/r9cam/cameras': {
     parameters: {
       query?: never;
@@ -4016,6 +4060,16 @@ export interface components {
       components?: components['schemas']['ComponentRead'][];
     };
     /**
+     * CountRead
+     * @description A coded value and how many records carry it.
+     */
+    CountRead: {
+      /** Label */
+      label: string;
+      /** Count */
+      count: number;
+    };
+    /**
      * DeviceImageUploadAck
      * @description Backend -> Pi acknowledgement of a direct image upload.
      */
@@ -4087,6 +4141,18 @@ export interface components {
           };
     };
     /**
+     * FaultsRead
+     * @description The most frequent coded faults from an Open Repair fault-coding quest.
+     */
+    FaultsRead: {
+      /** Source */
+      source: string;
+      /** Records */
+      records: number;
+      /** Top */
+      top: components['schemas']['CountRead'][];
+    };
+    /**
      * FileRead
      * @description Schema for reading file information.
      * @example {
@@ -4154,6 +4220,38 @@ export interface components {
     };
     /** Format: uri */
     HttpUrlToDB: string;
+    /**
+     * IfixitGuideRead
+     * @description One iFixit guide, as a link with its credit.
+     */
+    IfixitGuideRead: {
+      /** Title */
+      title: string;
+      /** Url */
+      url: string;
+      /** Author */
+      author: string | null;
+      /** Difficulty */
+      difficulty: string | null;
+      /** Device */
+      device: string | null;
+    };
+    /** @enum {string} */
+    IfixitGuideStatus: 'available' | 'unavailable' | 'link_only';
+    /**
+     * IfixitGuidesRead
+     * @description iFixit guides that match the product, and the search to see more.
+     */
+    IfixitGuidesRead: {
+      /** Query */
+      query: string;
+      /** Search Url */
+      search_url: string;
+      status: components['schemas']['IfixitGuideStatus'];
+      /** Guides */
+      guides: components['schemas']['IfixitGuideRead'][];
+      source: components['schemas']['SourceRead'];
+    };
     /**
      * ImageRead
      * @description Schema for reading image information.
@@ -4667,6 +4765,26 @@ export interface components {
       account_id: string;
       /** Account Email */
       account_email: string;
+    };
+    /**
+     * OpenRepairOutcomesRead
+     * @description Repair outcomes at community repair events for the product's ORDS category.
+     */
+    OpenRepairOutcomesRead: {
+      /** Category */
+      category: string;
+      /** Records */
+      records: number;
+      /** Fixed */
+      fixed: number;
+      /** Repairable */
+      repairable: number;
+      /** End Of Life */
+      end_of_life: number;
+      /** Top Barriers */
+      top_barriers: components['schemas']['CountRead'][];
+      faults: components['schemas']['FaultsRead'] | null;
+      source: components['schemas']['SourceRead'];
     };
     /** Page[CameraRead] */
     Page_CameraRead_: {
@@ -5573,6 +5691,24 @@ export interface components {
       generated_at: string;
       /** Series */
       series: components['schemas']['SeriesPoint'][];
+    };
+    /**
+     * SourceRead
+     * @description Who published the data and under which licence.
+     */
+    SourceRead: {
+      /** Name */
+      name: string;
+      /** Publisher */
+      publisher: string;
+      /** Url */
+      url: string;
+      /** Licence */
+      licence: string;
+      /** Licence Url */
+      licence_url: string;
+      /** Version */
+      version?: string | null;
     };
     /**
      * StepUpRequest
@@ -11983,6 +12119,68 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  get_product_repair_outcomes_v1_products__product_id__repair_outcomes_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        product_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OpenRepairOutcomesRead'] | null;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  get_product_repair_guides_v1_products__product_id__repair_guides_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        product_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IfixitGuidesRead'] | null;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
       };
     };
   };

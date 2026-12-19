@@ -11,8 +11,10 @@ import type {
   ApiComponentChildItem,
   ApiComponentDetail,
   ApiComponentTreeItem,
+  ApiIfixitGuides,
   ApiImageRead,
   ApiMaterialLink,
+  ApiOpenRepairOutcomes,
   ApiPaginatedProducts,
   ApiPaginatedRevisions,
   ApiVideoRead,
@@ -246,6 +248,31 @@ export async function getRevisions(
   const response = await (signedIn ? fetchWithAuth : apiFetch)(url, { method: 'GET' });
   if (!response.ok) await throwFromResponse(response, "Couldn't load the edit history. Try again.");
   return (await response.json()) as ApiPaginatedRevisions;
+}
+
+async function getRepairData<T>(
+  id: number,
+  resource: 'repair-guides' | 'repair-outcomes',
+  errorMessage: string,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  const response = await apiFetch(new URL(`${baseUrl}/products/${id}/${resource}`), {
+    method: 'GET',
+    signal,
+  });
+  if (!response.ok) await throwFromResponse(response, errorMessage);
+  return (await response.json()) as T | null;
+}
+
+export function getRepairGuides(id: number, signal?: AbortSignal): Promise<ApiIfixitGuides | null> {
+  return getRepairData(id, 'repair-guides', "Couldn't load iFixit guides.", signal);
+}
+
+export function getRepairOutcomes(
+  id: number,
+  signal?: AbortSignal,
+): Promise<ApiOpenRepairOutcomes | null> {
+  return getRepairData(id, 'repair-outcomes', "Couldn't load repair outcomes.", signal);
 }
 
 export function newProduct(

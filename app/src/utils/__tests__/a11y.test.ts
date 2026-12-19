@@ -27,6 +27,7 @@ describe('heading', () => {
   it('carries the header role and the level', () => {
     expect(heading(1)).toEqual({ accessibilityRole: 'header', 'aria-level': 1 });
     expect(heading(3)).toEqual({ accessibilityRole: 'header', 'aria-level': 3 });
+    expect(heading(4)).toEqual({ accessibilityRole: 'header', 'aria-level': 4 });
   });
 });
 

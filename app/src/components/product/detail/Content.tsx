@@ -22,6 +22,7 @@ import type { SectionContext, SectionRenderProps } from './content-sections';
 import { guardedSections, isSectionShown } from './content-sections';
 import { MissingFieldsNotice } from './MissingFieldsNotice';
 import ProductMetaData from './ProductMetaData';
+import ProductRepairReuse from './ProductRepairReuse';
 import { SpecHeader } from './SpecHeader';
 
 type ProductPageContentProps = {
@@ -200,6 +201,15 @@ export function ProductPageContent({
               </Section>
             ))}
           </SectionNavContext.Provider>
+          {/* Other sources' data about products like this one, not part of the record. It
+              stays out of the section nav, so the phone chips still fit one row. */}
+          {product.role === 'product' && typeof product.id === 'number' && !editMode ? (
+            <SectionNavContext.Provider value={null}>
+              <Section title="Repair and reuse" sectionKey="repair">
+                <ProductRepairReuse product={product} />
+              </Section>
+            </SectionNavContext.Provider>
+          ) : null}
           {/* Record metadata (dates, owner, id) is a footer, not a chunk of
               the record; keeping it out of the nav is what lets the chips
               fit one row on a phone. */}

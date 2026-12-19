@@ -202,6 +202,9 @@ export const handlers = [
     )}`;
     return HttpResponse.json({ authorization_url });
   }),
+  // The repair panel on every product page; tests that check it override this.
+  http.get(`${API_URL}/products/:id/repair-guides`, () => HttpResponse.json(null)),
+  http.get(`${API_URL}/products/:id/repair-outcomes`, () => HttpResponse.json(null)),
 ];
 
 /**

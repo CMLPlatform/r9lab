@@ -32,4 +32,5 @@ optional_secret_files = [
   "google_oauth_client_secret",
   "github_oauth_client_secret",
   "rclone.conf",
+  "ifixit_api_key",
 ]

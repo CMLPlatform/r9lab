@@ -32,6 +32,13 @@ API_READ_RATE_LIMIT_DEPENDENCY = limiter.dependency(
     name="api_read_rate_limit",
     per_user=(core_settings.api_read_rate_limit_per_user, request_access_token_owner_id),
 )
+# Guide searches retry on their own and must not spend the budget for local product reads.
+API_REPAIR_GUIDES_RATE_LIMIT_DEPENDENCY = limiter.dependency(
+    core_settings.api_read_rate_limit,
+    name="api_repair_guides_rate_limit",
+    scope="repair_guides",
+    per_user=(core_settings.api_read_rate_limit_per_user, request_access_token_owner_id),
+)
 API_WRITE_RATE_LIMIT_DEPENDENCY = limiter.dependency(
     core_settings.api_write_rate_limit,
     name="api_write_rate_limit",

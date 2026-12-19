@@ -59,10 +59,14 @@ def log_context(**values: object) -> Generator[None]:
 
 
 class RequestContextFilter(logging.Filter):
-    """Attach default request context to records created outside the app factory."""
+    """Attach request context without exposing private outbound URLs."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        """Attach context and keep every record."""
+        """Drop client-library records when the request URL contains private text."""
+        if record.name.split(".", 1)[0] in {"httpx", "httpcore"} and (_LOG_CONTEXT.get() or {}).get(
+            "hide_outbound_url"
+        ):
+            return False
         _add_request_context(record)
         return True
 
