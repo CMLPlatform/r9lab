@@ -301,16 +301,6 @@ _perf-capacity network mode="mixed":
         -e PERF_CAPACITY_RATES -e PERF_CAPACITY_HOLD_SECONDS \
         {{ k6_docker_image }} run --quiet /perf/k6-capacity.js
 
-# Write a dated CI baseline report from the latest k6 JSON summary export
-_perf-report-ci date="" base_url="http://api:8000":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    report_date={{ quote(date) }}
-    if [ -z "$report_date" ]; then
-        report_date="$(date +%F)"
-    fi
-    python3 -m scripts.perf.perf_ci write-report --date "$report_date" --base-url {{ quote(base_url) }}
-
 # Recalibrate the p95 thresholds in perf/k6-baseline.js from the latest k6 summary
 _perf-thresholds-apply headroom="1.15":
     #!/usr/bin/env bash
