@@ -484,7 +484,6 @@
 20 app.core.cache.x__cache_key_excluding_dependencies
 2 app.core.cache.x_cache_namespace
 6 app.core.cache.x_close_cache
-6 app.core.cache.x__etag_matches
 11 app.core.cache.x_init_cache
 3 app.core.cache.x__log_cache_backend_selection
 6 app.core.cache.x__pagination_key_part
@@ -556,7 +555,7 @@
 5 app.core.redis.x_set_redis_value_nx
 8 app.core.responses.x_build_problem_response
 21 app.core.responses.x_conditional_json_response
-5 app.core.responses.x__etag_matches
+5 app.core.responses.x_etag_matches
 1 app.core.responses.x__quoted_etag
 3 app.core.responses.x__response_headers
 1 app.core.runtime.x_get_app_services

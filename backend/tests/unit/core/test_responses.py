@@ -4,14 +4,17 @@ import json
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi_pagination import Page
 from pydantic import BaseModel
 from starlette.requests import Request
+from starlette.responses import Response
 
 from app.core import responses
+from app.core.cache import _cached_not_modified_response
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Callable
 
 
 class _Row(BaseModel):
@@ -53,3 +56,42 @@ def test_plain_payload_keeps_generic_encoding() -> None:
 
     assert json.loads(bytes(first.body)) == {"a": 2, "b": 1}
     assert first.headers["etag"] == second.headers["etag"]
+
+
+def _fresh_status(if_none_match: str | None, etag: str) -> int:
+    payload = {"a": 1}
+    assert responses.conditional_json_response(_request(), payload).headers["etag"] == etag
+    return responses.conditional_json_response(_request(if_none_match), payload).status_code
+
+
+def _cached_status(if_none_match: str | None, etag: str) -> int:
+    response = _cached_not_modified_response(_request(if_none_match), Response(headers={"ETag": etag}))
+    return 200 if response is None else response.status_code
+
+
+_FRESH_ETAG = responses.conditional_json_response(_request(), {"a": 1}).headers["etag"]
+
+
+@pytest.mark.parametrize("status_of", [_fresh_status, _cached_status], ids=["fresh", "cached"])
+@pytest.mark.parametrize(
+    ("if_none_match", "expected"),
+    [
+        ("*", 304),
+        ("{etag}", 304),
+        ('"other", {etag}', 304),
+        ("W/{etag}", 304),
+        ('"other"', 200),
+        (None, 200),
+    ],
+)
+def test_fresh_and_cached_responses_agree_on_if_none_match(
+    status_of: Callable[[str | None, str], int], if_none_match: str | None, expected: int
+) -> None:
+    """A fresh response and a cached one answer the same ``If-None-Match`` with the same status."""
+    header = None if if_none_match is None else if_none_match.format(etag=_FRESH_ETAG)
+    assert status_of(header, _FRESH_ETAG) == expected
+
+
+def test_missing_etag_never_matches() -> None:
+    """A cached response without an ETag never turns into a 304, even for ``*``."""
+    assert not responses.etag_matches("*", None)
