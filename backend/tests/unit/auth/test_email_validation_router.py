@@ -1,7 +1,7 @@
 """Route contract tests for the pre-registration email validation endpoint."""
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, params
 from fastapi.routing import APIRoute
 from httpx import ASGITransport
 
@@ -18,7 +18,7 @@ def test_validate_email_route_is_rate_limited() -> None:
     dependency_names = {
         getattr(dependency.dependency, "__name__", "")
         for dependency in route.dependencies
-        if dependency.dependency is not None
+        if isinstance(dependency, params.Depends) and dependency.dependency is not None
     }
     assert "rate_limit" in dependency_names
 

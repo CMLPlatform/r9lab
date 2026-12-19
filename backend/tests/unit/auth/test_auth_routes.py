@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, params
 from fastapi.routing import APIRoute
 from fastapi_users import exceptions
 from fastapi_users.router.reset import ErrorCode
@@ -29,7 +29,7 @@ def _route_dependency_names(api_router: APIRouter, path: str) -> set[str]:
         for route in api_router.routes
         if isinstance(route, APIRoute) and route.path == path
         for dependency in route.dependencies
-        if dependency.dependency is not None
+        if isinstance(dependency, params.Depends) and dependency.dependency is not None
     }
 
 

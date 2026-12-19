@@ -2957,6 +2957,7 @@ export interface components {
     Body_receive_camera_upload_v1_plugins_r9cam_device_cameras__camera_id__image_upload_post: {
       /**
        * File
+       * Format: binary
        * @description Captured JPEG
        */
       file: string;
@@ -2975,6 +2976,7 @@ export interface components {
     Body_receive_preview_thumbnail_upload_v1_plugins_r9cam_device_cameras__camera_id__preview_thumbnail_upload_post: {
       /**
        * File
+       * Format: binary
        * @description Cached preview JPEG thumbnail
        */
       file: string;
@@ -3021,6 +3023,7 @@ export interface components {
     Body_upload_component_file_v1_components__component_id__files_post: {
       /**
        * File
+       * Format: binary
        * @description A file to upload
        */
       file: string;
@@ -3031,6 +3034,7 @@ export interface components {
     Body_upload_component_image_v1_components__component_id__images_post: {
       /**
        * File
+       * Format: binary
        * @description An image to upload
        */
       file: string;
@@ -3046,6 +3050,7 @@ export interface components {
     Body_upload_material_file_v1_admin_materials__material_id__files_post: {
       /**
        * File
+       * Format: binary
        * @description A file to upload
        */
       file: string;
@@ -3056,6 +3061,7 @@ export interface components {
     Body_upload_material_image_v1_admin_materials__material_id__images_post: {
       /**
        * File
+       * Format: binary
        * @description An image to upload
        */
       file: string;
@@ -3071,6 +3077,7 @@ export interface components {
     Body_upload_product_file_v1_products__product_id__files_post: {
       /**
        * File
+       * Format: binary
        * @description A file to upload
        */
       file: string;
@@ -3081,6 +3088,7 @@ export interface components {
     Body_upload_product_image_v1_products__product_id__images_post: {
       /**
        * File
+       * Format: binary
        * @description An image to upload
        */
       file: string;
@@ -3096,6 +3104,7 @@ export interface components {
     Body_upload_product_type_file_v1_admin_product_types__product_type_id__files_post: {
       /**
        * File
+       * Format: binary
        * @description A file to upload
        */
       file: string;
@@ -3106,6 +3115,7 @@ export interface components {
     Body_upload_product_type_image_v1_admin_product_types__product_type_id__images_post: {
       /**
        * File
+       * Format: binary
        * @description An image to upload
        */
       file: string;

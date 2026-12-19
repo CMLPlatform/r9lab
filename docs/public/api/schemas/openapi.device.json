@@ -11,6 +11,7 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Captured JPEG",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -33,6 +34,7 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Cached preview JPEG thumbnail",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }
