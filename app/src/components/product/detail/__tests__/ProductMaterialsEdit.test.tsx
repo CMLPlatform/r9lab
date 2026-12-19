@@ -163,22 +163,26 @@ describe('ProductMaterials edit mode', () => {
         }),
       );
       const focus = jest.spyOn(View.prototype as unknown as { focus: () => void }, 'focus');
-      await renderEdit(bill([aluminum]));
+      try {
+        await renderEdit(bill([aluminum]));
 
-      const stops = screen.getAllByRole('radio').map((radio) => radio.props.tabIndex);
-      expect(stops).toEqual([0, -1, -1, -1]);
+        const stops = screen.getAllByRole('radio').map((radio) => radio.props.tabIndex);
+        expect(stops).toEqual([0, -1, -1, -1]);
 
-      await fireEvent(screen.getByRole('radio', { name: 'Unit: g' }), 'keyDown', {
-        key: 'ArrowRight',
-        preventDefault: jest.fn(),
-      });
+        await fireEvent(screen.getByRole('radio', { name: 'Unit: g' }), 'keyDown', {
+          key: 'ArrowRight',
+          preventDefault: jest.fn(),
+        });
 
-      await waitFor(() => expect(body).toEqual({ unit: 'kg' }));
-      // The mocked View shares one focus mock across instances; its call context is the chip.
-      const focused = focus.mock.contexts.at(-1) as { props: { onClick?: unknown } } | undefined;
-      const { onClick } = screen.getByRole('radio', { name: 'Unit: kg' }).props;
-      expect(onClick).toEqual(expect.any(Function));
-      expect(focused?.props.onClick).toBe(onClick);
+        await waitFor(() => expect(body).toEqual({ unit: 'kg' }));
+        // The mocked View shares one focus mock across instances; its call context is the chip.
+        const focused = focus.mock.contexts.at(-1) as { props: { onClick?: unknown } } | undefined;
+        const { onClick } = screen.getByRole('radio', { name: 'Unit: kg' }).props;
+        expect(onClick).toEqual(expect.any(Function));
+        expect(focused?.props.onClick).toBe(onClick);
+      } finally {
+        focus.mockRestore();
+      }
     });
 
     it('steps on from the unit last asked for while a save is in flight', async () => {
