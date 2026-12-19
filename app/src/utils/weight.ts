@@ -8,3 +8,17 @@ export function formatWeightKg(kg: number): string {
   const grams = Math.round(kg * 1000);
   return grams < 1000 ? `${grams} g` : `${kgFormat.format(grams / 1000)} kg`;
 }
+
+const massGrams = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const subgram = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
+const traceGrams = new Intl.NumberFormat(undefined, {
+  notation: 'scientific',
+  maximumSignificantDigits: 3,
+});
+
+/** Mass-check readings stay in grams so a part and its parent share the same unit. */
+export function formatMassGrams(g: number): string {
+  const magnitude = Math.abs(g);
+  if (magnitude > 0 && magnitude < 0.000001) return `${traceGrams.format(g)} g`;
+  return `${(magnitude > 0 && magnitude < 1 ? subgram : massGrams).format(g)} g`;
+}

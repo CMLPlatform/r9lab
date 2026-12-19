@@ -34,6 +34,8 @@ PRODUCT_READ_DETAIL_RELATIONSHIPS: frozenset[str] = frozenset(
 )
 # Export walks the tree level by level itself, so it loads no ``components`` per row.
 PRODUCT_EXPORT_RELATIONSHIPS: frozenset[str] = PRODUCT_READ_DETAIL_RELATIONSHIPS - {COMPONENTS_RELATIONSHIP}
+# The mass checks read the product rows and their bills of materials, nothing else.
+PRODUCT_MASS_CHECK_RELATIONSHIPS: frozenset[str] = frozenset({"bill_of_materials"})
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -182,9 +184,13 @@ async def load_component_subtree(
 
 
 async def load_all_descendants(
-    db: AsyncSession, root_ids: Iterable[int], *, max_components: int | None = None
+    db: AsyncSession,
+    root_ids: Iterable[int],
+    *,
+    max_components: int | None = None,
+    relationships: frozenset[str] = PRODUCT_EXPORT_RELATIONSHIPS,
 ) -> dict[int, list[Product]]:
-    """Load every component below ``root_ids`` with export relationships, keyed by parent id.
+    """Load every component below ``root_ids`` with ``relationships`` (default: the export's), keyed by parent id.
 
     One query batch per tree level, however many roots or components there are. Raises
     ``ProductExportTooLargeError`` past ``MAX_COMPONENT_DEPTH`` levels or ``max_components``
@@ -198,7 +204,7 @@ async def load_all_descendants(
         list(root_ids),
         lambda frontier: apply_product_detail_loaders(
             select(Product).where(Product.parent_id.in_(frontier)).order_by(Product.id),
-            PRODUCT_EXPORT_RELATIONSHIPS,
+            relationships,
         ),
         levels=MAX_COMPONENT_DEPTH + 1,
         max_nodes=max_components,

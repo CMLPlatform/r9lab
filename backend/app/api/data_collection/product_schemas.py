@@ -62,6 +62,9 @@ class ProductReadBase(
     """Shared read fields for base products and components."""
 
     product_type_id: PositiveInt | None = None
+    weight_confirmed: bool = Field(
+        default=False, description="The contributor checked this weight against the mass checks and says it is right."
+    )
     version: PositiveInt = Field(
         default=1,
         description='Edit version. Send it quoted in `If-Match` (`"3"`) when updating this product or component.',

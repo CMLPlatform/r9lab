@@ -29,10 +29,14 @@ beforeEach(() => {
 });
 
 describe('ProductFabControls — responsive action layout', () => {
-  it('floats the SaveBar below md in edit mode and no FAB', async () => {
+  it('keeps the edit dock in normal flow below md', async () => {
+    mockUseBottomNavVisible.mockReturnValue(true);
     await render(<ProductFabControls {...baseProps} editMode />);
 
-    expect(screen.getByTestId('save-bar-dock')).toBeOnTheScreen();
+    const dock = StyleSheet.flatten(screen.getByTestId('save-bar-dock').props.style);
+    expect(dock.position).toBeUndefined();
+    expect(dock.bottom).toBeUndefined();
+    expect(dock.flexShrink).toBe(0);
     expect(screen.queryByTestId('product-primary-fab')).toBeNull();
   });
 
@@ -69,8 +73,8 @@ function fabButton() {
 // laid out in. Both docked controls have to lift themselves clear of it.
 describe.each([
   ['the FAB below md', false, false, () => screen.getByRole('button')],
-  ['the SaveBar dock below md', false, true, () => screen.getByTestId('save-bar-dock')],
-  ['the SaveBar dock at md', true, false, () => screen.getByTestId('save-bar-dock')],
+  ['the edit dock at md', true, true, () => screen.getByTestId('save-bar-dock')],
+  ['the view dock at md', true, false, () => screen.getByTestId('save-bar-dock')],
 ])('tab-bar clearance for %s', (_label, isMd, editMode, dock) => {
   afterEach(restorePlatform);
 

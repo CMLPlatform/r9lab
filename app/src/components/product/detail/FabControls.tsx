@@ -18,6 +18,7 @@ type ProductFabControlsProps = {
   productName: string;
   fabExtended: boolean;
   validationError?: string;
+  massFeedback?: string;
   validationValid: boolean;
   errorCount?: number;
   onErrorSummaryPress?: () => void;
@@ -40,6 +41,7 @@ export function ProductFabControls({
   productName,
   fabExtended,
   validationError,
+  massFeedback,
   validationValid,
   errorCount,
   onErrorSummaryPress,
@@ -64,6 +66,7 @@ export function ProductFabControls({
         {isMd || editMode ? (
           <SaveBar
             bottomOffset={bottomOffset}
+            inFlow={editMode && !isMd}
             entityRole={entityRole}
             editMode={editMode}
             isDirty={isDirty}
@@ -71,6 +74,7 @@ export function ProductFabControls({
             isPaused={isPaused}
             validationValid={validationValid}
             validationError={validationError}
+            massFeedback={massFeedback}
             errorCount={errorCount}
             onErrorSummaryPress={onErrorSummaryPress}
             onPrimaryPress={onPrimaryFabPress}

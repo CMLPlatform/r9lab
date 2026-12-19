@@ -254,6 +254,17 @@ describe('Saving API Service', () => {
       });
     });
 
+    it.each([undefined, false, true])(
+      'preserves a missing or explicit weight confirmation (%s)',
+      async (weightConfirmed) => {
+        mockFetchOk({ id: 42 });
+        await saveProduct({ ...existingProduct, weightConfirmed });
+        const body = JSON.parse(mockFetchWithAuth.mock.calls[0]?.[1]?.body as string);
+        if (weightConfirmed === undefined) expect(body).not.toHaveProperty('weight_confirmed');
+        else expect(body.weight_confirmed).toBe(weightConfirmed);
+      },
+    );
+
     it('sends null circularity_properties when notes are empty', async () => {
       mockFetchOk({ id: 42 });
 

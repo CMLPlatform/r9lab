@@ -1,9 +1,13 @@
 """FastAPI exception handlers for API and framework exceptions."""
 
 import logging
+import math
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -144,6 +148,25 @@ def _safe_http_exception_detail(exc: StarletteHTTPException) -> str:
     return str(exc.detail)
 
 
+def _json_safe(value: object) -> object:
+    """Replace NaN and infinity, which JSON cannot carry, with their names."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+async def request_validation_handler(_request: Request, exc: Exception) -> Response:
+    """FastAPI's 422 body, safe for a request that sent NaN or Infinity (the default handler fails on them)."""
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": jsonable_encoder(_json_safe(errors))}
+    )
+
+
 ### Exception handler registration ###
 def register_exception_handlers(app: FastAPI) -> None:
     """Register all exception handlers with the FastAPI app."""
@@ -153,6 +176,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     # Its own entry, so the 400s above are not re-raised by the catch-all.
     app.add_exception_handler(DBAPIError, create_exception_handler(status.HTTP_500_INTERNAL_SERVER_ERROR))
     app.add_exception_handler(RateLimitExceededError, rate_limit_exceeded_handler)
+    app.add_exception_handler(RequestValidationError, request_validation_handler)
     # NOTE: pydantic ValidationError here is internal logic, not user input, hence 500.
     app.add_exception_handler(ValidationError, create_exception_handler(status.HTTP_500_INTERNAL_SERVER_ERROR))
     app.add_exception_handler(Exception, create_exception_handler(status.HTTP_500_INTERNAL_SERVER_ERROR))

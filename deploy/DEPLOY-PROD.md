@@ -434,6 +434,10 @@ Do not run `just cloudflare-apply prod` as part of a deploy. The edge is managed
 `infra/cloudflare/`. The tunnel's ingress rules live there, so a renamed Compose service needs a
 plan and apply, not a dashboard edit.
 
+If the API and app ship separately, deploy API support for `weight_confirmed` before the app
+that records weight confirmations. If you roll that API back, roll back the app first.
+Previously opened or offline app sessions can still hold confirmations from the newer API.
+
 ### Releases that need a window
 
 Four things stretch a release beyond the time the commands take.

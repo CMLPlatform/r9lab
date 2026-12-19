@@ -284,6 +284,16 @@
 12 app.api.data_collection.filters.x_get_product_facet_statement
 1 app.api.data_collection.filters.x__normalized_text_field
 9 app.api.data_collection.filters.x__product_text_field_statement
+4 app.api.data_collection.mass_checks.x__grams
+1 app.api.data_collection.mass_checks.x__slip_power
+3 app.api.data_collection.mass_checks.x__unit
+2 app.api.data_collection.mass_checks.x_check_product_masses
+1 app.api.data_collection.mass_checks.xǁ_Checkerǁdensity_check
+1 app.api.data_collection.mass_checks.xǁ_Checkerǁpart_checks
+1 app.api.data_collection.mass_checks.xǁ_Checkerǁrecord_checks
+2 app.api.data_collection.mass_checks.xǁ_Checkerǁsibling_checks
+3 app.api.data_collection.mass_checks.xǁ_Checkerǁsum_checks
+2 app.api.data_collection.mass_checks.xǁ_Checkerǁvalue_checks
 3 app.api.data_collection.presentation.product_export.x__absolute_url
 2 app.api.data_collection.presentation.product_export.x_build_product_exports
 2 app.api.data_collection.presentation.product_export.x__components

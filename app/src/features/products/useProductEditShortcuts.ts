@@ -47,6 +47,16 @@ export function useProductEditShortcuts({
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== 'web') return;
+      function onSaveKey(event: KeyboardEvent) {
+        if (!editMode || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's')
+          return;
+        if (isDialogOpen() || event.isComposing) return;
+        event.preventDefault();
+        // The text fields commit on blur. Let React render that commit before saving.
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        setTimeout(() => saveRef.current(), 0);
+      }
+
       const onKey = (event: KeyboardEvent) => {
         // An open dialog owns the keyboard: Escape must close it, not also exit
         // the page behind it, and Cmd/Ctrl+S must not save-and-navigate from
@@ -60,22 +70,17 @@ export function useProductEditShortcuts({
           }
           return;
         }
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-          // Always swallow it: the browser's own save dialog is never what a
-          // user pressing Cmd+S on a form wants.
-          event.preventDefault();
-          // Text fields commit on blur, which the FAB gets from the pointer press.
-          // Blur the focused one, then save once React has rendered its commit.
-          (document.activeElement as HTMLElement | null)?.blur?.();
-          setTimeout(() => saveRef.current(), 0);
-          return;
-        }
         if (event.key !== 'Escape') return;
         if (isTextFieldWithText(event.target as HTMLElement | null)) return;
         onExit();
       };
+      // TextInput stops keydown from bubbling on web; only the save shortcut needs capture.
+      window.addEventListener('keydown', onSaveKey, true);
       window.addEventListener('keydown', onKey);
-      return () => window.removeEventListener('keydown', onKey);
+      return () => {
+        window.removeEventListener('keydown', onSaveKey, true);
+        window.removeEventListener('keydown', onKey);
+      };
     }, [editMode, shortcutsEnabled, canModerate, onEdit, onExit]),
   );
 }

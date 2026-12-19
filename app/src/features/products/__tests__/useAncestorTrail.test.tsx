@@ -1,8 +1,8 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import type React from 'react';
-import { useAncestorTrail } from '@/features/products/useAncestorTrail';
+import { useAncestorTrail, useParentRecord } from '@/features/products/useAncestorTrail';
 import { getBaseProduct, getComponent, ProductNotFoundError } from '@/services/api/products';
 import type { Product } from '@/types/Product';
 
@@ -109,4 +109,39 @@ describe('useAncestorTrail', () => {
     expect(result.current.ancestors).toEqual([]);
     expect(mockGetBaseProduct).not.toHaveBeenCalled();
   });
+});
+
+describe('useParentRecord', () => {
+  it('does not wait for a grandparent before returning the direct parent', async () => {
+    const parent = node(42, 'component', 41);
+    mockGetComponent.mockResolvedValue(parent);
+    const { result } = await renderHook(() => useParentRecord(42), { wrapper });
+    await waitFor(() => expect(result.current).toMatchObject({ parent, status: undefined }));
+    expect(mockGetComponent).not.toHaveBeenCalledWith(41);
+  });
+
+  it.each(['product', 'component'] as const)(
+    'uses a cached %s parent offline without having an ancestor trail',
+    async (role) => {
+      const parent = node(42, role, role === 'component' ? 41 : undefined);
+      const client = new QueryClient();
+      client.setQueryData([role === 'component' ? 'component' : 'baseProduct', 42], parent);
+      const wasOnline = onlineManager.isOnline();
+      onlineManager.setOnline(false);
+      try {
+        const { result, unmount } = await renderHook(() => useParentRecord(42), {
+          wrapper: ({ children }) => (
+            <QueryClientProvider client={client}>{children}</QueryClientProvider>
+          ),
+        });
+        expect(result.current).toMatchObject({ parent, status: undefined });
+        expect(mockGetBaseProduct).not.toHaveBeenCalled();
+        expect(mockGetComponent).not.toHaveBeenCalled();
+        await unmount();
+      } finally {
+        client.clear();
+        onlineManager.setOnline(wasOnline);
+      }
+    },
+  );
 });

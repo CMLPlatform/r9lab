@@ -19,7 +19,7 @@ afterEach(() => {
   jest.mocked(getImageUploadProgress).mockReturnValue(null);
 });
 
-it('floats at the bottom right at every width, clearing the tab bar and wrapping its content', async () => {
+it('floats at the bottom right in the wide layout, clearing the tab bar and wrapping its content', async () => {
   await renderWithProviders(
     <SaveBar
       bottomOffset={60}
@@ -44,6 +44,27 @@ it('floats at the bottom right at every width, clearing the tab bar and wrapping
   );
 });
 
+it('reserves the narrow dock’s rendered height in the layout', async () => {
+  await renderWithProviders(
+    <SaveBar
+      bottomOffset={60}
+      inFlow
+      entityRole="component"
+      editMode
+      isDirty
+      isSaving={false}
+      isPaused={false}
+      validationValid
+      onPrimaryPress={jest.fn()}
+      canModerate
+    />,
+  );
+  const style = StyleSheet.flatten(screen.getByTestId('save-bar-dock').props.style);
+  expect(style.flexShrink).toBe(0);
+  expect(style.position).toBeUndefined();
+  expect(style.bottom).toBeUndefined();
+});
+
 it('save bar shows error count and routes to the first error', async () => {
   const onErrorSummaryPress = jest.fn();
   await renderWithProviders(
@@ -61,7 +82,7 @@ it('save bar shows error count and routes to the first error', async () => {
       canModerate
     />,
   );
-  await fireEvent.press(screen.getByRole('button', { name: '3 fields need attention' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Review 3 fields' }));
   expect(onErrorSummaryPress).toHaveBeenCalled();
   // The summary also lands in the polite status region, so it is heard when it appears.
   expect(screen.getByTestId('save-bar-status')).toHaveTextContent('3 fields need attention');
@@ -140,7 +161,8 @@ it('needsAttention state routes the primary button press to the error summary, n
       canModerate
     />,
   );
-  await fireEvent.press(screen.getByText('Save product'));
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Review 2 fields' }));
   expect(onPrimaryPress).not.toHaveBeenCalled();
   expect(onErrorSummaryPress).toHaveBeenCalledTimes(1);
 });
@@ -345,7 +367,7 @@ it('uses singular phrasing for a single error', async () => {
       canModerate
     />,
   );
-  expect(screen.getByRole('button', { name: '1 field needs attention' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Review field' })).toBeOnTheScreen();
 });
 
 // errorCount 0 is not "no errors"; it is an invalid form whose error summary
@@ -414,6 +436,30 @@ it('lets the inline validation error shrink beside the button', async () => {
   expect(StyleSheet.flatten(screen.getByTestId('save-bar-status').props.style)).toEqual(
     expect.objectContaining({ flexShrink: 1 }),
   );
+});
+
+it('announces a new mass finding once in the existing save status region', async () => {
+  const props = {
+    bottomOffset: 0,
+    entityRole: 'component' as const,
+    editMode: true,
+    isDirty: true,
+    isSaving: false,
+    isPaused: false,
+    validationValid: true,
+    canModerate: true,
+    onPrimaryPress: jest.fn(),
+  };
+  const rendered = await renderWithProviders(<SaveBar {...props} />);
+  const region = screen.getByTestId('save-bar-status');
+  expect(region).toHaveTextContent('');
+  const finding = 'Check the amount. Four parts weigh more than the product.';
+  await rendered.rerender(
+    <SaveBar {...props} validationValid={false} errorCount={1} massFeedback={finding} />,
+  );
+  expect(screen.getByTestId('save-bar-status')).toBe(region);
+  expect(region).toHaveTextContent(finding);
+  expect(screen.getAllByText(finding)).toHaveLength(1);
 });
 
 it('announces upload progress through a polite status region', async () => {

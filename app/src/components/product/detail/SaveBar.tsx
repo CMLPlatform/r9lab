@@ -26,6 +26,7 @@ import { getFloatingPosition } from '@/utils/platformLayout';
 type SaveBarProps = {
   /** Extra bottom inset so the dock clears BottomNav (see FabControls). */
   bottomOffset: number;
+  inFlow?: boolean;
   entityRole: 'product' | 'component';
   editMode: boolean;
   isDirty: boolean;
@@ -34,6 +35,7 @@ type SaveBarProps = {
   isPaused: boolean;
   validationValid: boolean;
   validationError?: string;
+  massFeedback?: string;
   errorCount?: number;
   onErrorSummaryPress?: () => void;
   onPrimaryPress: () => void;
@@ -41,13 +43,12 @@ type SaveBarProps = {
 };
 
 /**
- * Edit / Save / Done action bar plus an inline error summary. In normal flow below
- * Floats at the bottom right over the content at every width, like the view-mode FAB;
- * the detail scroll pads its end to clear it (Content.tsx). ActiveStreamBanner reserves
- * dock space via SAVE_BAR_DOCK_ROUTE; update it if the route or `canModerate` condition changes.
+ * The narrow editor seats its actions below the scrollport, so even a wrapped
+ * message cannot cover the focused field. Wider screens use the floating dock.
  */
 export function SaveBar({
   bottomOffset,
+  inFlow = false,
   entityRole,
   editMode,
   isDirty,
@@ -55,6 +56,7 @@ export function SaveBar({
   isPaused,
   validationValid,
   validationError,
+  massFeedback,
   errorCount,
   onErrorSummaryPress,
   onPrimaryPress,
@@ -76,21 +78,22 @@ export function SaveBar({
   // Photos upload after the entity PATCH lands; worth naming only once there
   // is more than one in flight (see setImageUploadProgress).
   const uploadingPhotos = isSaving && !isPaused ? uploadProgress : null;
-  // In the needsAttention state the entire press routes to the error summary
-  // instead of saving invalid data.
   const onPrimaryButtonPress = needsAttention
     ? (onErrorSummaryPress ?? onPrimaryPress)
     : onPrimaryPress;
-  // The card exists to seat the summary text beside the button; a lone button
-  // carries its own ground, so the chrome would only frame empty padding.
+  const reviewLabel = needsAttention
+    ? errorCount === 1
+      ? 'Review field'
+      : `Review ${errorCount} fields`
+    : null;
   const showsMessage = blockedByValidation && Boolean(validationError);
   const uploadingText = uploadingPhotos
     ? `Uploading ${uploadingPhotos.current} of ${uploadingPhotos.total}…`
     : null;
-  const showsSummary = needsAttention || showsMessage;
   const attentionText = needsAttention
     ? `${errorCount} field${errorCount === 1 ? '' : 's'} need${errorCount === 1 ? 's' : ''} attention`
     : null;
+  const spokenStatus = uploadingText ?? (massFeedback || attentionText);
   return (
     // The dock itself animates: a transform on a wrapper would re-anchor its
     // `position: fixed` to that wrapper for the length of the slide.
@@ -98,13 +101,13 @@ export function SaveBar({
       testID="save-bar-dock"
       entering={DOCK_ENTER}
       exiting={DOCK_EXIT}
-      style={[floatingStyle, { bottom: DOCK_BOTTOM + bottomOffset }]}
+      style={inFlow ? flowStyle : [floatingStyle, { bottom: DOCK_BOTTOM + bottomOffset }]}
     >
       {/* Animated.View ignores className, so the row and its card sit one level in. */}
       <View
         testID="save-bar-row"
         style={rowStyle}
-        className={`flex-row items-center justify-end gap-3${showsSummary ? ' rounded-lg border border-border bg-background px-4 py-2' : ''}`}
+        className={`flex-row items-center justify-end gap-3${showsMessage ? ' rounded-lg border border-border bg-background px-4 py-2' : ''}`}
       >
         {/* NOTE: hand-rolled English plural. Swap it for
           Intl.PluralRules('en') behind a shared helper when the app gains a
@@ -117,17 +120,8 @@ export function SaveBar({
           // Out of flow when empty, so it adds no gap beside the button.
           style={showsMessage ? summaryStyle : visuallyHidden}
         >
-          <IosAnnouncement
-            text={uploadingText ?? attentionText ?? (showsMessage ? validationError : undefined)}
-          />
-          {uploadingText ? (
-            // The button label carries this visibly; the region makes it heard.
-            <AppText style={visuallyHidden}>{uploadingText}</AppText>
-          ) : null}
-          {attentionText ? (
-            // Same for the attention summary: the ghost button shows it, the region speaks it.
-            <AppText style={visuallyHidden}>{attentionText}</AppText>
-          ) : null}
+          <IosAnnouncement text={spokenStatus ?? (showsMessage ? validationError : undefined)} />
+          {spokenStatus ? <AppText style={visuallyHidden}>{spokenStatus}</AppText> : null}
           {showsMessage ? (
             <Animated.View
               testID="save-bar-validation-error"
@@ -139,16 +133,6 @@ export function SaveBar({
             </Animated.View>
           ) : null}
         </View>
-        {needsAttention ? (
-          <Animated.View
-            entering={FadeIn.duration(150).reduceMotion(ReduceMotion.System)}
-            style={summaryStyle}
-          >
-            <AppButton variant="ghost" onPress={onErrorSummaryPress ?? onPrimaryPress}>
-              {attentionText}
-            </AppButton>
-          </Animated.View>
-        ) : null}
         <View>
           <AppButton
             variant="primary"
@@ -160,6 +144,7 @@ export function SaveBar({
             {isQueued
               ? QUEUED_OFFLINE_LABEL
               : (uploadingText ??
+                reviewLabel ??
                 (editMode ? (isDirty ? `Save ${entityRole}` : 'Done') : `Edit ${entityRole}`))}
           </AppButton>
           {uploadingPhotos ? <UploadProgressBar progress={uploadingPhotos} /> : null}
@@ -224,6 +209,13 @@ const floatingStyle: ViewStyle = {
   right: 24,
   alignItems: 'flex-end',
   pointerEvents: 'box-none',
+};
+
+const flowStyle: ViewStyle = {
+  flexShrink: 0,
+  alignItems: 'flex-end',
+  paddingHorizontal: 16,
+  paddingVertical: 8,
 };
 
 const rowStyle: ViewStyle = {

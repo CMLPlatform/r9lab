@@ -1,15 +1,19 @@
 import { describe, expect, it } from '@jest/globals';
-import { dehydrate, onlineManager, type Query, QueryClient } from '@tanstack/react-query';
+import { dehydrate, hydrate, onlineManager, type Query, QueryClient } from '@tanstack/react-query';
 import { act, waitFor } from '@testing-library/react-native';
 import { baseProductQueryOptions, componentQueryOptions } from '@/features/product-entity/queries';
 import {
   brandsSearchQueryOptions,
   cpvChildrenQueryOptions,
+  massCheckQueryOptions,
+  onSavedProduct,
   productsInfiniteQueryOptions,
   productTypeLabelsQueryOptions,
   productTypesSearchQueryOptions,
+  SAVE_PRODUCT_MUTATION_KEY,
 } from '@/features/products/queries';
 import { serializePersistedClient, shouldDehydrateQuery } from '@/services/persistedQueryCache';
+import { baseProduct } from '@/test-utils/fixtures';
 
 // A minimal stand-in for a successful query; shouldDehydrateQuery only reads
 // `queryKey` and (via defaultShouldDehydrateQuery) `state.status`.
@@ -73,6 +77,52 @@ describe('shouldDehydrateQuery (persisted-cache allowlist)', () => {
 });
 
 describe('paused mutations survive the query allowlist', () => {
+  it('invalidates a cached mass check when a restored edit succeeds', async () => {
+    const original = new QueryClient();
+    const restored = new QueryClient();
+    const key = massCheckQueryOptions(1).queryKey;
+    await act(() => onlineManager.setOnline(false));
+
+    try {
+      void original
+        .getMutationCache()
+        .build(original, {
+          mutationKey: SAVE_PRODUCT_MUTATION_KEY,
+          mutationFn: async () => 2,
+        })
+        .execute({
+          product: { ...baseProduct, id: 2, role: 'component' as const, parentID: 1 },
+          originalImages: [],
+          originalVideos: [],
+        });
+
+      await waitFor(() => {
+        expect(dehydrate(original).mutations).toHaveLength(1);
+      });
+
+      restored.setQueryData(key, {
+        product_id: 1,
+        recorded_g: 100,
+        parts_g: null,
+        parts_missing: 0,
+        gap_g: null,
+        findings: [],
+      });
+      restored.setMutationDefaults(SAVE_PRODUCT_MUTATION_KEY, {
+        mutationFn: async () => 2,
+        onSuccess: onSavedProduct(restored),
+      });
+      hydrate(restored, dehydrate(original));
+
+      await act(() => onlineManager.setOnline(true));
+      await restored.resumePausedMutations();
+      expect(restored.getQueryState(key)?.isInvalidated).toBe(true);
+    } finally {
+      await act(() => onlineManager.setOnline(true));
+      await original.resumePausedMutations();
+    }
+  });
+
   it('dehydrates a paused mutation even though shouldDehydrateQuery only allowlists queries', async () => {
     const queryClient = new QueryClient();
     await act(() => onlineManager.setOnline(false));

@@ -28,6 +28,7 @@ from app.api.data_collection.crud.product_tree_queries import (
     EXPORT_MAX_COMPONENTS,
     MAX_COMPONENT_DEPTH,
     PRODUCT_EXPORT_RELATIONSHIPS,
+    PRODUCT_MASS_CHECK_RELATIONSHIPS,
     apply_product_detail_loaders,
     apply_product_read_loaders,
     load_all_descendants,
@@ -40,8 +41,13 @@ from app.api.data_collection.filters import (
     get_model_search_statement,
     get_product_facet_statement,
 )
+from app.api.data_collection.mass_checks import MassCheckRead, check_product_masses
 from app.api.data_collection.models.product import Product
-from app.api.data_collection.presentation.product_export import build_product_exports, render_products_csv
+from app.api.data_collection.presentation.product_export import (
+    build_product_exports,
+    mass_check_tree,
+    render_products_csv,
+)
 from app.api.data_collection.presentation.product_reads import (
     render_component_tree,
     to_read_model,
@@ -312,6 +318,33 @@ async def export_product(
     if root is None:
         raise HTTPException(status_code=404, detail="Product not found")
     return await _export_response(session, [root], current_user, export_format, f"relab-product-{product_id}")
+
+
+@product_read_router.get(
+    "/{product_id}/mass-check",
+    response_model=MassCheckRead,
+    responses={400: {"description": _EXPORT_TOO_LARGE.capitalize()}},
+    summary="Check a base product's recorded masses",
+    dependencies=[API_READ_RATE_LIMIT_DEPENDENCY],
+)
+async def get_product_mass_check(session: AsyncSessionDep, product_id: PositiveInt) -> MassCheckRead:
+    """Run the mass sense checks over a base product and every component below it.
+
+    Returns the recorded weight, the first-level parts sum and the gap between them, and one
+    finding per failed check: a part heavier than its parent, parts that add up to more or much
+    less than their parent, a likely decimal or unit slip, an impossible density, and possible
+    stand-ins in bills of materials. The app asks for confirmation before saving a changed
+    weight or amount that triggers an error.
+    """
+    statement = apply_product_detail_loaders(
+        select(Product).where(Product.id == product_id, Product.parent_id.is_(None)),
+        PRODUCT_MASS_CHECK_RELATIONSHIPS,
+    )
+    root = (await session.execute(statement)).scalars().unique().one_or_none()
+    if root is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    children = await load_all_descendants(session, [root.id], relationships=PRODUCT_MASS_CHECK_RELATIONSHIPS)
+    return check_product_masses(mass_check_tree(root, children))
 
 
 # Components nest deeper than categories, so the tree route takes its own bound.

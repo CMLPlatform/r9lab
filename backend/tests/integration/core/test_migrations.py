@@ -786,11 +786,40 @@ def test_product_lookup_index_adopts_a_finished_build_without_its_stamp(
 ) -> None:
     """A successful concurrent index build commits before the revision stamp."""
     try:
+        command.downgrade(relab_alembic_config, "e76fa9b901dc")
         assert _index_is_valid(migration_helper, "public.product_lookup_keys_idx") is True
         command.stamp(relab_alembic_config, "f02c6fbe82cb")
 
-        command.upgrade(relab_alembic_config, "head")
+        command.upgrade(relab_alembic_config, "e76fa9b901dc")
         assert migration_helper.current_revision() == "e76fa9b901dc"
         assert _index_is_valid(migration_helper, "public.product_lookup_keys_idx") is True
     finally:
+        command.upgrade(relab_alembic_config, "head")
+
+
+@pytest.mark.migration
+def test_weight_confirmed_round_trips_and_existing_rows_read_false(
+    relab_alembic_config: Config, migration_helper: MigrationHelper
+) -> None:
+    """The flag drops on downgrade without touching weights, and comes back false for rows written before it."""
+    command.downgrade(relab_alembic_config, "e76fa9b901dc")
+    migration_helper.execute_sql(
+        'INSERT INTO "user" (id, email, email_canonical, hashed_password, is_active, is_superuser, is_verified,'
+        " mfa_enabled) VALUES ('00000000-0000-4000-8000-0000000c0001', 'scales@example.com',"
+        " 'scales@example.com', 'x', true, false, true, false)"
+    )
+    try:
+        assert not migration_helper.column_exists("product", "weight_confirmed")
+        migration_helper.execute_sql(
+            "INSERT INTO product (name, owner_id, weight_g) VALUES ('scales-kettle',"
+            " '00000000-0000-4000-8000-0000000c0001', 812.5)"
+        )
+        command.upgrade(relab_alembic_config, "e5c8a1f3b7d2")
+        rows = migration_helper.execute_sql(
+            "SELECT weight_g, weight_confirmed FROM product WHERE name = 'scales-kettle'"
+        )
+        assert [tuple(row) for row in rows] == [(812.5, False)]
+    finally:
+        migration_helper.execute_sql("DELETE FROM product WHERE name = 'scales-kettle'")
+        migration_helper.execute_sql("DELETE FROM \"user\" WHERE email = 'scales@example.com'")
         command.upgrade(relab_alembic_config, "head")

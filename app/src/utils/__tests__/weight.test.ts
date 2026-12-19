@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { formatWeightKg } from '@/utils/weight';
+import { formatMassGrams, formatWeightKg } from '@/utils/weight';
 
 describe('formatWeightKg', () => {
   it.each([
@@ -12,5 +12,18 @@ describe('formatWeightKg', () => {
     [35, '35.0 kg'],
   ])('formats %p kg as %p', (kg, expected) => {
     expect(formatWeightKg(kg)).toBe(expected);
+  });
+});
+
+describe('formatMassGrams', () => {
+  it.each([
+    [0, '0 g'],
+    [0.00000000042, '4.2E-10 g'],
+    [-0.00042, '-0.00042 g'],
+    [0.0000012389, '0.00000124 g'],
+    [0.123456, '0.123 g'],
+    [125.459, '125.46 g'],
+  ])('keeps %p readable in grams', (g, expected) => {
+    expect(formatMassGrams(g)).toBe(expected);
   });
 });

@@ -146,11 +146,22 @@ async def validate_product_type(db: AsyncSession, product_type_id: int | None) -
         await require_model(db, ProductType, product_type_id)
 
 
+# A confirmed weight vouches for these values; changing one of them withdraws the confirmation.
+_MASS_FIELDS = ("weight_g", "amount_in_parent")
+_WEIGHT_CONFIRMED = "weight_confirmed"
+
+
 def apply_product_update(db_product: Product, product: ProductUpdate) -> None:
-    """Apply the provided mutable product fields to an existing row."""
+    """Apply the provided mutable product fields to an existing row.
+
+    A changed weight or amount clears ``weight_confirmed`` unless the update sends it.
+    """
     product_data: dict[str, Any] = product.model_dump(exclude_unset=True)
+    mass_changed = any(key in product_data and product_data[key] != getattr(db_product, key) for key in _MASS_FIELDS)
     for key, value in product_data.items():
         setattr(db_product, key, value)
+    if mass_changed and _WEIGHT_CONFIRMED not in product_data:
+        db_product.weight_confirmed = False
 
 
 # The fields a revision snapshots: everything an update may change on the row itself.

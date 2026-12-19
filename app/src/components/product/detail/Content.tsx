@@ -17,6 +17,7 @@ import ProductImageGallery from '@/components/product/ProductImageGallery';
 import { PRODUCTS_LIST_FAB_CLEARANCE } from '@/components/product/products-screen/shared';
 import { type MissingField, missingFields } from '@/features/products/missingFields';
 import { useAnchoredSectionNav } from '@/hooks/useAnchoredSectionNav';
+import { useBreakpoint } from '@/hooks/useBreakpoint';
 import type { Product } from '@/types/Product';
 import type { SectionContext, SectionRenderProps } from './content-sections';
 import { guardedSections, isSectionShown } from './content-sections';
@@ -47,6 +48,9 @@ type ProductPageContentProps = {
   onBrandChange: SectionRenderProps['onBrandChange'];
   onModelChange: SectionRenderProps['onModelChange'];
   onAmountInParentChange: SectionRenderProps['onAmountInParentChange'];
+  massFindings?: SectionRenderProps['massFindings'];
+  massBlockingField?: SectionRenderProps['massBlockingField'];
+  onConfirmWeight?: SectionRenderProps['onConfirmWeight'];
   onTypeChange: SectionRenderProps['onTypeChange'];
   onChangePhysicalProperties: SectionRenderProps['onChangePhysicalProperties'];
   onChangeCircularityProperties: SectionRenderProps['onChangeCircularityProperties'];
@@ -78,6 +82,9 @@ export function ProductPageContent({
   onBrandChange,
   onModelChange,
   onAmountInParentChange,
+  massFindings,
+  massBlockingField,
+  onConfirmWeight,
   onTypeChange,
   onChangePhysicalProperties,
   onChangeCircularityProperties,
@@ -114,7 +121,8 @@ export function ProductPageContent({
     anchoredNav?.scrollTo(field.target);
   };
 
-  // The Edit FAB and the SaveBar float over the content: the last row scrolls above them.
+  const { isMd } = useBreakpoint();
+  // Only floating controls need clearance inside the scrollable content.
   const bottomNavVisible = useBottomNavVisible();
   const fabClearance =
     PRODUCTS_LIST_FAB_CLEARANCE +
@@ -129,6 +137,9 @@ export function ProductPageContent({
     onBrandChange,
     onModelChange,
     onAmountInParentChange,
+    massFindings,
+    massBlockingField,
+    onConfirmWeight,
     onTypeChange,
     onChangePhysicalProperties,
     onChangeCircularityProperties,
@@ -142,7 +153,7 @@ export function ProductPageContent({
       // KeyboardAwareScrollView forwards the real ScrollView instance; the two
       // ref shapes are runtime-compatible.
       ref={scrollRef as unknown as RefObject<KeyboardAwareScrollViewRef>}
-      contentContainerStyle={{ gap: 15, paddingBottom: fabClearance }}
+      contentContainerStyle={{ gap: 15, paddingBottom: editMode && !isMd ? 16 : fabClearance }}
       onScroll={onScroll}
       scrollEventThrottle={16}
       // The first tap on a button (Add material) must not only dismiss the keyboard.
