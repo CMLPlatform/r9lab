@@ -77,9 +77,8 @@ compiler-health:
 profile: build-web
     pnpm exec expo serve
 
-# Fail when the web export's first-load JavaScript grows past its budget. Scheduled
-# rather than per-PR: the export takes minutes, and the `app` CI job is close enough
-# to the critical path that adding a build to it would set the wall-clock.
+# Fail when the web export's first-load JavaScript grows past its budget. CI runs it
+# as its own job beside `app`, which keeps the export off that job's critical path.
 [doc("Check the web export's first-load JS against its size budget")]
 bundle-budget: build-web
     node scripts/check_bundle_budget.mjs

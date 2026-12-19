@@ -228,6 +228,30 @@ jobs:
           network-prefix: ${{ matrix.subrepo }}/
           artifact-path: ${{ matrix.subrepo }}/coverage/
 
+  # Its own job, so the web export runs beside the `app` job and stays off its path.
+  app-bundle-budget:
+    name: App Bundle Budget
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.web), 'app')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up runtime
+        uses: ./.github/actions/setup-runtime
+        with:
+          setup-node: "true"
+
+      - name: Install dependencies
+        run: just app/install
+
+      - name: Check first-load bundle budget
+        run: just app/bundle-budget
+
   e2e-www:
     name: www E2E
     needs: changes
@@ -668,6 +692,7 @@ jobs:
       - backend-fuzz
       - api-diff
       - web
+      - app-bundle-budget
       - e2e-www
       - e2e-full-stack
       - docker-smoke
