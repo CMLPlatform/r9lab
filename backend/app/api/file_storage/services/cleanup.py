@@ -3,6 +3,7 @@
 import logging
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from anyio import Path as AnyIOPath
 from sqlalchemy import func, select
@@ -16,6 +17,9 @@ from app.api.file_storage.parents import registered_media_parents
 from app.core.config.core import settings
 from app.core.config.models import StorageBackend
 from app.core.images import THUMBNAIL_WIDTHS, thumbnail_path_for
+
+if TYPE_CHECKING:
+    from app.api.file_storage.models.storage_s3 import S3Storage
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +193,8 @@ async def cleanup_unreferenced_objects(session: AsyncSession, *, dry_run: bool =
     unreferenced: list[tuple[BaseStorage, str]] = []
     listed = 0
     for storage in {id(s): s for s in (_get_file_storage(), _get_image_storage())}.values():
-        names = await storage.list_names(min_age_seconds=min_age_seconds)
+        # Only the S3 backend lists objects; the filesystem sweep is cleanup_unreferenced_files.
+        names = await cast("S3Storage", storage).list_names(min_age_seconds=min_age_seconds)
         listed += len(names)
         unreferenced.extend((storage, name) for name in sorted(names) if name not in referenced)
 
