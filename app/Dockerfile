@@ -105,11 +105,12 @@ RUN --mount=type=cache,target=/tmp/metro-cache,id=metro-${EXPO_PUBLIC_API_URL}-$
 # current Go toolchain. XCADDY_SETCAP=0 skips the builder's cap_net_bind_service:
 # R9lab serves on high ports, so the capability is dead weight next to
 # no-new-privileges.
-# Each --replace lifts a module past a fixed advisory; drop it once caddy's own
-# go.mod requires that version or later.
-# caddy:2-builder-alpine, Go 1.27.5 (checked with `go version` on this digest, 2026-12-19)
+# caddy:2-builder-alpine, caddy v2.11.9, Go 1.27.5 (checked on this digest, 2026-12-19)
 FROM caddy:2-builder-alpine@sha256:9b3b78b3c3217d80a9c3b1ed0bef225f88a08b13b6ab49d2acb9c25236ce2d8b AS caddybin
-RUN XCADDY_SETCAP=0 xcaddy build v2.11.9 \
+# The builder image sets CADDY_VERSION, so a digest bump moves caddy too.
+# TODO(drop-by 2027-03-15): each --replace lifts a module past a fixed advisory;
+# drop it once caddy's own go.mod requires that version or later.
+RUN XCADDY_SETCAP=0 xcaddy build "$CADDY_VERSION" \
     --output /usr/bin/caddy \
     --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
     --replace golang.org/x/net=golang.org/x/net@v0.64.0
