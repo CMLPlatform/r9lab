@@ -43,8 +43,8 @@ async def test_delete_product_commits_db_changes_before_storage_cleanup(mock_ses
     async def recompute_quota(*_args: object, **_kwargs: object) -> None:
         events.append("quota")
 
-    async def delete_from_storage(item: MagicMock) -> None:
-        events.append(f"cleanup:{item.file.name}")
+    async def unlink(pending: list[MagicMock]) -> None:
+        events.extend(f"cleanup:{item.file.name}" for item in pending)
 
     stored_item = MagicMock()
     stored_item.file.name = "relab-file.txt"
@@ -56,8 +56,9 @@ async def test_delete_product_commits_db_changes_before_storage_cleanup(mock_ses
         patch("app.api.data_collection.crud.product_commands.require_locked_model", return_value=db_product),
         patch(
             "app.api.data_collection.crud.product_commands.delete_product_media",
-            return_value=[(stored_item, delete_from_storage)],
+            return_value=[stored_item],
         ),
+        patch("app.api.data_collection.crud.product_commands.unlink_stored_media", AsyncMock(side_effect=unlink)),
         patch(
             "app.api.data_collection.crud.product_commands.recompute_user_upload_quota",
             AsyncMock(side_effect=recompute_quota),
@@ -76,10 +77,6 @@ async def test_delete_product_storage_cleanup_failure_does_not_raise(mock_sessio
     db_product = ProductFactory.build(id=product_id)
     db_product.owner_id = uuid4()
 
-    async def delete_from_storage(_item: MagicMock) -> None:
-        msg = "storage unavailable"
-        raise OSError(msg)
-
     stored_item = MagicMock()
     stored_item.file.name = "relab-file.txt"
 
@@ -87,8 +84,12 @@ async def test_delete_product_storage_cleanup_failure_does_not_raise(mock_sessio
         patch("app.api.data_collection.crud.product_commands.require_locked_model", return_value=db_product),
         patch(
             "app.api.data_collection.crud.product_commands.delete_product_media",
-            return_value=[(stored_item, delete_from_storage)],
+            return_value=[stored_item],
         ),
+        patch(
+            "app.api.file_storage.crud.support_paths.delete_file_from_storage",
+            AsyncMock(side_effect=OSError("storage unavailable")),
+        ) as delete_file,
         patch(
             "app.api.data_collection.crud.product_commands.recompute_user_upload_quota",
             AsyncMock(),
@@ -97,6 +98,7 @@ async def test_delete_product_storage_cleanup_failure_does_not_raise(mock_sessio
     ):
         await delete_product(mock_session, product_id)
 
+    delete_file.assert_awaited_once_with(stored_item)
     mock_session.flush.assert_awaited_once()
     assert mock_session.commit.call_count == 1
 
@@ -114,11 +116,11 @@ async def test_delete_product_media_stages_rows_without_committing(mock_session:
     image_result.scalars.return_value.all.return_value = [image_item]
     mock_session.execute.side_effect = [file_result, image_result]
 
-    cleanups = await delete_product_media(mock_session, product_subtree_ids(Product.id == 1))
+    pending = await delete_product_media(mock_session, product_subtree_ids(Product.id == 1))
 
     assert mock_session.delete.await_count == 2
     mock_session.commit.assert_not_called()
-    assert [item.file.name for item, _delete_from_storage in cleanups] == ["relab-file.txt", "relab-image.png"]
+    assert [item.file.name for item in pending] == ["relab-file.txt", "relab-image.png"]
 
 
 async def test_create_product_tree_requires_owner(mock_session: AsyncMock) -> None:

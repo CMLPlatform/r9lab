@@ -1,12 +1,19 @@
 """Path and deletion helpers for stored media."""
 
+import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from anyio import to_thread
 
 from app.api.file_storage.models import File, Image
 from app.api.file_storage.models.storage_resolver import _get_file_storage, _get_image_storage
 from app.core.images import delete_thumbnails, image_resize_limiter
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+logger = logging.getLogger(__name__)
 
 
 def _raw_storage_path(item: File | Image) -> str | None:
@@ -69,3 +76,20 @@ async def delete_image_from_storage(item: Image) -> None:
     if image_path is not None:
         await to_thread.run_sync(delete_thumbnails, image_path, limiter=image_resize_limiter())
     await _get_image_storage().delete(item.file.name)
+
+
+async def unlink_stored_media(pending: Iterable[File | Image]) -> None:
+    """Delete the physical bytes of already-deleted storage rows. Call only after commit.
+
+    Best-effort: the DB rows are already gone by the time this runs, so a storage
+    failure for one item is logged and skipped rather than raised. Backend deletes are
+    idempotent for a missing object.
+    """
+    for item in pending:
+        try:
+            if isinstance(item, Image):
+                await delete_image_from_storage(item)
+            else:
+                await delete_file_from_storage(item)
+        except OSError:
+            logger.warning("Storage cleanup failed for an already-deleted %s row.", type(item).__name__, exc_info=True)

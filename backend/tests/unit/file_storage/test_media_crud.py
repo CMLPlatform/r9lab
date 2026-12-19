@@ -108,7 +108,7 @@ async def test_delete_product_file_releases_upload_quota(mock_session: AsyncMock
 
     with (
         patch("app.api.file_storage.crud.support_services.require_locked_model", return_value=mock_db_file),
-        patch("app.api.file_storage.crud.support_services.delete_file_from_storage"),
+        patch("app.api.file_storage.crud.support_paths.delete_file_from_storage"),
         patch(
             "app.api.file_storage.crud.support_services.release_product_upload_quota_for_media",
             new=AsyncMock(),
@@ -208,7 +208,7 @@ async def test_delete_image_removes_the_row_and_its_stored_files(mock_session: A
     with (
         patch("app.api.file_storage.crud.support_services.require_locked_model", return_value=mock_db_image),
         patch(
-            "app.api.file_storage.crud.support_services.delete_image_from_storage",
+            "app.api.file_storage.crud.support_paths.delete_image_from_storage",
             new=AsyncMock(),
         ) as mock_delete_image,
         patch("app.api.file_storage.crud.support_services.release_product_upload_quota_for_media", new=AsyncMock()),
@@ -375,7 +375,7 @@ async def test_delete_succeeds_when_storage_cleanup_fails(mock_session: AsyncMoc
     with (
         patch("app.api.file_storage.crud.support_services.require_locked_model", return_value=mock_db_file),
         patch(
-            "app.api.file_storage.crud.support_services.delete_file_from_storage",
+            "app.api.file_storage.crud.support_paths.delete_file_from_storage",
             new=AsyncMock(side_effect=OSError("storage down")),
         ),
         patch("app.api.file_storage.crud.support_services.release_product_upload_quota_for_media", new=AsyncMock()),

@@ -306,7 +306,7 @@
 9 app.api.data_collection.schemas.x_validate_material_or_components
 9 app.api.file_storage.crud.parent_media.x_delete_all_parent_media
 11 app.api.file_storage.crud.parent_media.x_get_parent_media
-1 app.api.file_storage.crud.parent_media.x_unlink_stored_media
+1 app.api.file_storage.crud.support_paths.x_unlink_stored_media
 2 app.api.file_storage.crud.parent_media.x_validate_parent_media_scope
 2 app.api.file_storage.crud.support_paths.x_delete_image_from_storage
 2 app.api.file_storage.crud.support_paths.x__is_remote_storage_path

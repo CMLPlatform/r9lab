@@ -11,7 +11,8 @@ from app.api.common.crud.query import require_locked_model, require_model
 from app.api.common.crud.utils import validate_linked_items_exist, validate_no_duplicate_linked_items
 from app.api.common.exceptions import ConflictError
 from app.api.common.models.base import get_model_label
-from app.api.file_storage.crud.parent_media import ParentMedia, delete_all_parent_media, unlink_stored_media
+from app.api.file_storage.crud.parent_media import ParentMedia, delete_all_parent_media
+from app.api.file_storage.crud.support_paths import unlink_stored_media
 from app.api.file_storage.crud.support_services import file_storage_service, image_storage_service
 from app.api.file_storage.models import File, Image, MediaParentType
 from app.api.reference_data.crud.categories import validate_category_taxonomy_domains

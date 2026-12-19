@@ -14,8 +14,8 @@ from app.api.file_storage.crud.parent_media import (
     create_parent_media,
     delete_parent_media,
     get_parent_media,
-    unlink_stored_media,
 )
+from app.api.file_storage.crud.support_paths import unlink_stored_media
 from app.api.file_storage.crud.support_services import image_storage_service
 from app.api.file_storage.exceptions import StorageBackendError
 from app.api.file_storage.models import File, Image, MediaParentType
@@ -122,10 +122,12 @@ async def test_unlink_stored_media_survives_storage_backend_error_and_continues(
 
     with (
         patch(
-            "app.api.file_storage.crud.parent_media.delete_file_from_storage",
+            "app.api.file_storage.crud.support_paths.delete_file_from_storage",
             new=AsyncMock(side_effect=StorageBackendError("throttled")),
         ),
-        patch("app.api.file_storage.crud.parent_media.delete_image_from_storage", new=AsyncMock()) as mock_delete_image,
+        patch(
+            "app.api.file_storage.crud.support_paths.delete_image_from_storage", new=AsyncMock()
+        ) as mock_delete_image,
     ):
         await unlink_stored_media([failing_file, ok_image])
 

@@ -42,12 +42,12 @@ from app.api.common.audit import AuditAction, audit_event
 from app.api.common.crud.query import require_locked_model
 from app.api.common.exceptions import ConflictError
 from app.api.data_collection.crud.storage import (
-    cleanup_product_media_storage,
     delete_product_media,
     delete_product_rows,
     product_subtree_ids,
 )
 from app.api.data_collection.models.product import Product, ProductRevision
+from app.api.file_storage.crud.support_paths import unlink_stored_media
 from app.api.file_storage.upload_quota import recompute_user_upload_quota
 from app.api.plugins.r9cam.models import Camera
 from app.api.plugins.r9cam.runtime.preview import get_preview_thumbnail_path, remove_preview_thumbnail
@@ -59,7 +59,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from app.api.data_collection.crud.storage import ProductMediaStorageCleanup
+    from app.api.file_storage.models import File, Image
+
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +119,7 @@ async def erase_user(
     db_user = await require_erasable_account(session, user)
     user_id = db_user.id
 
-    pending_media: list[ProductMediaStorageCleanup] = []
+    pending_media: list[File | Image] = []
     deleted_product_ids: list[int] = []
 
     if content == ANONYMIZE:
@@ -163,7 +164,7 @@ async def erase_user(
         audit_event(actor_id, AuditAction.DELETE, Product, product_id)
 
     # Bytes only after the rows are durably gone, mirroring product deletion.
-    await cleanup_product_media_storage(pending_media)
+    await unlink_stored_media(pending_media)
     for path in thumbnails:
         remove_preview_thumbnail(path)
     await revoke_google_tokens(google_tokens)
@@ -194,9 +195,7 @@ async def require_erasable_account(session: AsyncSession, user: User) -> User:
     return await require_locked_model(session, User, user.id)
 
 
-async def _delete_owned_products(
-    session: AsyncSession, user_id: UUID4
-) -> tuple[list[ProductMediaStorageCleanup], list[int]]:
+async def _delete_owned_products(session: AsyncSession, user_id: UUID4) -> tuple[list[File | Image], list[int]]:
     """Delete every base product the user owns, subtrees and media included.
 
     Returns the storage cleanups to run after the caller's commit, and the deleted

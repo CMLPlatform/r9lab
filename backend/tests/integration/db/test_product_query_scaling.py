@@ -67,7 +67,7 @@ async def _count_delete(session: AsyncSession, product_id: int) -> tuple[int, in
     """Delete a product; return the statement count and how many media files were cleaned up."""
     with (
         patch("app.api.data_collection.crud.product_commands.audit_event"),
-        patch("app.api.data_collection.crud.product_commands.cleanup_product_media_storage") as cleanup,
+        patch("app.api.data_collection.crud.product_commands.unlink_stored_media") as cleanup,
         count_queries() as statements,
     ):
         await delete_product(session, product_id)
