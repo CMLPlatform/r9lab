@@ -72,6 +72,9 @@ jobs:
         with:
           setup-python: "true"
           setup-node: "true"
+          # The root install below pulls every workspace package, so this job's
+          # pnpm store is the complete one to save.
+          save-cache: "true"
           uv-cache-dependency-glob: |
             pyproject.toml
             uv.lock

@@ -21,11 +21,18 @@ inputs:
     default: "false"
   restore-cache:
     description: >-
-      Restore the uv, pnpm and Playwright caches (only runs on main save them). Set "false" in any job that
-      holds deploy or publish credentials: a cache entry is written by whichever run got
+      Restore the uv, pnpm and Playwright caches; only runs on main write them. Set "false" in any
+      job that holds deploy or publish credentials: a cache entry is written by whichever run got
       there first, so restoring one lets that run's files execute next to the credential.
     required: false
     default: "true"
+  save-cache:
+    description: >-
+      Save the pnpm store on main. Set "true" in exactly one main job that installs the whole
+      workspace: pnpm/setup keys each save by run, so every job saving would store its own
+      full copy after each lockfile change.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -66,7 +73,7 @@ runs:
         runtime: node@${{ steps.versions.outputs.node }}
         cache: ${{ inputs.restore-cache == 'true' }}
         cache-dependency-path: pnpm-lock.yaml
-        save-cache: ${{ github.ref == 'refs/heads/main' }}
+        save-cache: ${{ inputs.save-cache == 'true' && github.ref == 'refs/heads/main' }}
         install: false
 
     - name: Cache Playwright browsers
