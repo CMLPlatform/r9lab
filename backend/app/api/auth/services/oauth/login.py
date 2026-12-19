@@ -17,7 +17,7 @@ from app.api.auth.exceptions import (
     OAuthUserAlreadyExistsHTTPError,
 )
 from app.api.auth.models import User
-from app.api.auth.services import login_completion
+from app.api.auth.services import login_completion, mfa_service
 from app.api.auth.services.oauth.base import (
     OAuthFlowConfig,
     authorize_callback_dependency,
@@ -261,7 +261,7 @@ async def _respond_with_mfa_challenge(
     """Return the pending-MFA response for an OAuth login."""
     mfa_response = await login_completion.create_mfa_pending_response(redis, user, transport=transport)
     if frontend_redirect:
-        handoff = await login_completion.create_oauth_mfa_handoff(redis, mfa_response)
+        handoff = await mfa_service.create_oauth_handoff(redis, mfa_token=mfa_response.mfa_token)
         return create_oauth_result_redirect(
             frontend_redirect,
             status="mfa_required",

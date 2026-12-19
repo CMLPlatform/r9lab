@@ -84,7 +84,6 @@
 3 app.api.auth.services.email.service.x_send_templated_email
 5 app.api.auth.services.email.service.x_send_verification_email
 1 app.api.auth.services.email.templates.x_validate_template_body
-1 app.api.auth.services.login_completion.x_create_oauth_mfa_handoff
 3 app.api.auth.services.login_completion.x_issue_bearer_login_response
 6 app.api.auth.services.login_completion.x_issue_session_login_response
 9 app.api.auth.services.login_flow.x_complete_session_login
