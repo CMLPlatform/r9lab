@@ -215,3 +215,12 @@ def test_release_files_refuses_more_files_than_a_zenodo_record_takes(tmp_path, m
         (root / f"extra-{index}.txt").write_text("x\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="101 files"):
         release_files(root)
+
+
+def test_release_files_refuses_the_placeholder_doi_in_any_case(tmp_path, monkeypatch) -> None:
+    """DOIs are case-insensitive, so a lowercased placeholder is still a placeholder."""
+    monkeypatch.setattr(zenodo, "verify", lambda _root: [])
+    root = _release_dir(tmp_path)
+    (root / "croissant.json").write_text('{"identifier": "https://doi.org/10.5281/zenodo.xxxxxxx"}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="placeholder DOI"):
+        release_files(root)

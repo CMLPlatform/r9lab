@@ -1336,6 +1336,28 @@ def test_inventory_writes_no_archive(tmp_path, monkeypatch) -> None:
     assert list(tmp_path.iterdir()) == [destination]
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--doi", "https://doi.org/10.5281/zenodo.1234567", "--software-doi", "10.5281/zenodo.111"],
+        ["--doi", "10.5281/zenodo.1234567", "--software-doi", "zenodo.111"],
+        ["--doi", "10.5281/zenodo.1234567", "--software-doi", "10.5281/zenodo.xxxxxxx"],
+    ],
+    ids=["doi-url-form", "software-doi-junk", "software-doi-lowercase-placeholder"],
+)
+def test_main_refuses_a_bad_doi_before_the_build_starts(argv, monkeypatch) -> None:
+    """A DOI ends up in every release file, so a malformed one stops the build before any work."""
+
+    def reached(*_args: object) -> str:
+        msg = "the build started"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(release, "read_pseudonym_salt", reached)
+    monkeypatch.setattr("sys.argv", ["build_dataset_release", *argv])
+    with pytest.raises(SystemExit, match=r"DOI|--software-doi"):
+        release.main()
+
+
 async def _fake_read_inventory(_rules: SelectionRules = SelectionRules()) -> list[dict[str, Any]]:  # noqa: B008
     """Stand in for the database read so the inventory path can be exercised offline."""
     return [summarise_owner("demo", None, [_product()], set())]

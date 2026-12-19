@@ -126,7 +126,7 @@ def release_files(directory: Path) -> list[Path]:
     if len(files) > ZENODO_MAX_FILES:
         msg = f"{directory} holds {len(files)} files; a Zenodo record takes at most {ZENODO_MAX_FILES}."
         raise SystemExit(msg)
-    if PLACEHOLDER_DOI in (directory / "croissant.json").read_text(encoding="utf-8"):
+    if PLACEHOLDER_DOI.casefold() in (directory / "croissant.json").read_text(encoding="utf-8").casefold():
         msg = (
             f"{directory} was built with the placeholder DOI {PLACEHOLDER_DOI}. Reserve the DOI on the "
             "Zenodo draft, rebuild with --doi and --software-doi, and upload into that draft."

@@ -313,6 +313,8 @@ class Creator:
 
 # Stands in for a DOI not yet known; the deposit script refuses a build that still holds it.
 PLACEHOLDER_DOI = "10.5281/zenodo.XXXXXXX"
+# A bare DOI, as the release files cite it: no https://doi.org/ prefix.
+DOI_PATTERN = re.compile(r"10\.\d{4,9}/\S+")
 
 # Version DOI of software release v0.2.0, the last one to ship the pilot SQL dump.
 PILOT_DUMP_RELEASE_DOI = "10.5281/zenodo.19703316"
@@ -2212,7 +2214,10 @@ def main() -> None:
         # Reads and reports only; no salt needed.
         inventory(args.inventory_out, rules)
         return
-    if args.software_doi == ReleaseMetadata.software_version_doi:
+    for flag, value in (("--doi", args.doi), ("--software-doi", args.software_doi)):
+        if not DOI_PATTERN.fullmatch(value):
+            sys.exit(f"{flag} {value!r} is not a bare DOI such as 10.5281/zenodo.1234567")
+    if args.software_doi.casefold() == PLACEHOLDER_DOI.casefold():
         sys.exit("--software-doi is required: provenance must pin one frozen software release")
     meta = ReleaseMetadata(version=args.version, doi=args.doi, software_version_doi=args.software_doi)
     if args.credit is not None:
