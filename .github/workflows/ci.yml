@@ -517,15 +517,14 @@ jobs:
           # pnpm-workspace.yaml so `just audit` enforces the same policy.
           # Re-check the whole list when expo or metro moves a major version.
           #
-          # GHSA-vcc3-ghjq-m6fr, GHSA-qr28-fpjm-wq7f: decode-uri-component 0.2.2 arrives through
-          # query-string@7, which expo-router 57 (Expo SDK 57) pins at ^7.1.3, so there is
-          # no version of the app's own tree that avoids it.
-          # The patched 0.5.x is ESM-only and query-string@7 requires it through CJS,
+          # GHSA-vcc3-ghjq-m6fr, GHSA-qr28-fpjm-wq7f: decode-uri-component 0.2.2
+          # arrives through query-string@7, which expo-router 57 pins at ^7.1.3, so
+          # there is no version of the app's own tree on SDK 57 that avoids it.
+          # The patched 0.5.1 is ESM-only and query-string@7 requires it through CJS,
           # so overriding it breaks routing at runtime. Impact is bounded: a malformed
           # deep link can stall the JS thread of the app that opened it, which costs
-          # that one user a force-quit and reaches no server and no other user.
-          # expo-router 58 no longer depends on query-string: drop both with the SDK 58
-          # upgrade.
+          # that one user a force-quit and reaches no server and no other user. Drop
+          # at the Expo SDK 58 upgrade: expo-router 58 no longer uses query-string.
           #
           # GHSA-vfj7-8cjw-p6xm: braces <=3.0.3, no patched release, arrives only
           # through micromatch in metro and jest. Those match globs from the repo's
