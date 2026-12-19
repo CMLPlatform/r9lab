@@ -16,8 +16,8 @@ const DIST = new URL('../dist/', import.meta.url).pathname;
 
 // Measured 2026-12-19: 879.2 KB across three scripts. entry is 319.6 KB (expo-router,
 // react-native-web, react-dom, culori via uniwind); __common is 558.1 KB (reanimated, zod,
-// gesture-handler, keyboard-controller and app code). Since 2026-11-16 __common grew by
-// about 19 KB: the product-type search field and category browser, bill-of-materials
+// gesture-handler, keyboard-controller and app code). Since 2026-10-02 (515.4 KB) __common
+// grew by about 43 KB: the product-type search field and category browser, bill-of-materials
 // editing, edit history and the admin user views are shared by several routes.
 //
 // __common holds every module that two or more routes share, and index.html loads it
