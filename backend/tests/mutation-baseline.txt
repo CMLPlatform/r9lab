@@ -323,7 +323,6 @@
 22 app.api.file_storage.crud.support_uploads.x__slugify_filename_stem
 3 app.api.file_storage.crud.support_uploads.x_validate_upload_size
 4 app.api.file_storage.exceptions.xǁUploadTooLargeErrorǁ__init__
-4 app.api.file_storage.lifecycle.x_cleanup_manager_from
 3 app.api.file_storage.lifecycle.x__shutdown_steps
 1 app.api.file_storage.lifecycle.x__startup
 3 app.api.file_storage.models.storage_core.x_secure_filename
