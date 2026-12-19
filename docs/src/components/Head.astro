@@ -4,13 +4,16 @@ import Default from '@astrojs/starlight/components/Head.astro';
 // Social crawlers do not theme-switch, so og.png is the only preview image.
 // astro.config.mjs sets the `site` origin it resolves against.
 const ogImage = new URL('/images/og.png', Astro.site);
+const ogImageAlt = 'R9lab: Open product data for the circular economy';
 ---
 
 <Default {...Astro.props} />
 
 <meta property="og:image" content={ogImage} />
+<meta property="og:image:alt" content={ogImageAlt} />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content={ogImage} />
+<meta name="twitter:image:alt" content={ogImageAlt} />
 
 <script src="../scripts/mermaid.ts"></script>
 <script src="../scripts/search-status.ts"></script>
