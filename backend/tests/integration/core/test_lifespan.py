@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 def runtime_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     """Return a fresh app with isolated storage settings for one lifespan test."""
     uploads_path = tmp_path / "uploads"
-    monkeypatch.setattr(settings, "uploads_path", uploads_path)
     monkeypatch.setattr(settings, "file_storage_path", uploads_path / "files")
     monkeypatch.setattr(settings, "image_storage_path", uploads_path / "images")
     monkeypatch.setattr(settings, "environment", Environment.TESTING)

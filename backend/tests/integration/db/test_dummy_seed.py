@@ -45,7 +45,6 @@ async def test_seeding_builds_a_photographed_component_tree_with_responsive_deri
     for the whole seed twice.
     """
     uploads_path = tmp_path / "uploads"
-    monkeypatch.setattr(settings, "uploads_path", uploads_path)
     monkeypatch.setattr(settings, "file_storage_path", uploads_path / "files")
     monkeypatch.setattr(settings, "image_storage_path", uploads_path / "images")
 

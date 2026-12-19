@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 ### Constants ###
 HTTPS_SCHEME = "https"
+UPLOADS_PATH = BACKEND_DIR / "data" / "uploads"
 OutboundHttpsUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=[HTTPS_SCHEME], host_required=True)]
 DEFAULT_OUTBOUND_HTTP_ALLOWED_URLS: tuple[OutboundHttpsUrl, ...] = (
     AnyUrl("https://github.com/login/oauth/access_token"),
@@ -268,9 +269,8 @@ class CoreSettings(RelabBaseSettings):
         return decode_data_encryption_key(self.data_encryption_key.get_secret_value())
 
     # ── Paths ─────────────────────────────────────────────────────────────────────
-    uploads_path: Path = BACKEND_DIR / "data" / "uploads"
-    file_storage_path: Path = uploads_path / "files"
-    image_storage_path: Path = uploads_path / "images"
+    file_storage_path: Path = UPLOADS_PATH / "files"
+    image_storage_path: Path = UPLOADS_PATH / "images"
     static_files_path: Path = BACKEND_DIR / "app" / "static"
     # Outside Postgres on purpose, so a database restore cannot roll it back; deploys bind
     # it from the backup disk (compose.deploy.yaml).
