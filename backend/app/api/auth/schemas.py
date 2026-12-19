@@ -6,6 +6,7 @@ from typing import Annotated, ClassVar
 
 from fastapi_users import schemas as fastapi_users_schemas
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -51,7 +52,6 @@ UsernameValue = Annotated[
     BeforeValidator(normalize_username),
     StringConstraints(pattern=r"^[a-z0-9_]+$", min_length=2, max_length=50),
 ]
-Username = UsernameValue | None
 
 RESERVED_USERNAMES = {
     "me",
@@ -70,25 +70,23 @@ RESERVED_USERNAMES = {
 }
 
 
-def validate_username_not_reserved(v: str | None) -> str | None:
+def validate_username_not_reserved(v: str) -> str:
     """Validate that the username is not on the reserved list."""
-    if v and v.lower() in RESERVED_USERNAMES:
+    if v.lower() in RESERVED_USERNAMES:
         err_msg = f"'{v}' is a reserved username."
         raise ValueError(err_msg)
     return v
+
+
+# Request schemas only: read models such as PublicProfileView keep plain UsernameValue.
+ClaimableUsername = Annotated[UsernameValue, AfterValidator(validate_username_not_reserved)]
 
 
 class UserCreateBase(UserBase, fastapi_users_schemas.BaseUserCreate):
     """Base schema for user creation."""
 
     # Override for username field validation
-    username: Username = None
-
-    @field_validator("username")
-    @classmethod
-    def username_not_reserved(cls, v: str | None) -> str | None:
-        """Reject reserved usernames."""
-        return validate_username_not_reserved(v)
+    username: ClaimableUsername | None = None
 
     password: str = Field(json_schema_extra={"format": "password"}, min_length=12)
 
@@ -104,7 +102,7 @@ class NoPublicAccountControls:
 class UserRegister(NoPublicAccountControls, UserCreateBase):
     """Registration schema for password sign-up."""
 
-    username: UsernameValue
+    username: ClaimableUsername
 
     model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": USER_CREATE_EXAMPLES})
 
@@ -243,13 +241,7 @@ class UserUpdate(NoPublicAccountControls, UserBase, fastapi_users_schemas.BaseUs
     """Update schema for users."""
 
     # Override for username field validation
-    username: Username = None
-
-    @field_validator("username")
-    @classmethod
-    def username_not_reserved(cls, v: str | None) -> str | None:
-        """Reject reserved usernames."""
-        return validate_username_not_reserved(v)
+    username: ClaimableUsername | None = None
 
     @field_validator("preferences", mode="before")
     @classmethod
