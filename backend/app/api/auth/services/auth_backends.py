@@ -63,21 +63,17 @@ def set_session_auth_cookies(response: Response, *, access_token: str, refresh_t
     )
 
 
-def _delete_cookie(response: Response, name: str, domain: str | None) -> None:
-    response.delete_cookie(
-        name,
-        path=COOKIE_PATH,
-        domain=domain,
-        secure=True,
-        httponly=True,
-        samesite="lax",
-    )
-
-
 def clear_auth_cookies(response: Response) -> None:
     """Delete browser auth cookies from the current scope."""
     for name in AUTH_COOKIE_NAMES:
-        _delete_cookie(response, name, COOKIE_DOMAIN)
+        response.delete_cookie(
+            name,
+            path=COOKIE_PATH,
+            domain=COOKIE_DOMAIN,
+            secure=True,
+            httponly=True,
+            samesite="lax",
+        )
 
 
 bearer_transport = BearerTransport(tokenUrl="/v1/auth/bearer/login")
