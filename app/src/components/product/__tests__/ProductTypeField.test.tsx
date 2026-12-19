@@ -85,6 +85,41 @@ describe('ProductTypeField', () => {
     expect(useRecentCategories.getState().recents[0].productTypeId).toBeUndefined();
   });
 
+  it('picks a type that is both recent and most used with no lookup by name', async () => {
+    server.use(
+      http.get(`${API_URL}/stats/categories`, () =>
+        HttpResponse.json({
+          generated_at: '',
+          limit: 10,
+          scope: 'all',
+          categories: [{ name: 'CPV: 09', count: 3 }],
+        }),
+      ),
+    );
+    const lookups: string[][] = [];
+    server.events.on('request:start', ({ request }) => {
+      const names = new URL(request.url).searchParams.getAll('name[in]');
+      if (names.length) lookups.push(names);
+    });
+    useRecentCategories.setState({ recents: [{ ...PRODUCT_TYPES[1], childCount: 0 }] });
+    await renderField();
+    // The most-used list resolves its names once; let that land before the pick.
+    await waitFor(() => expect(lookups).toEqual([['CPV: 09']]));
+    await act(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+
+    // Listed once, though it is both a recent and a most-used type.
+    const options = screen.getAllByRole('button', { name: 'Petroleum products' });
+    expect(options).toHaveLength(1);
+    await fireEvent.press(options[0]);
+
+    await waitFor(() => expect(onTypeChange).toHaveBeenCalledWith(77));
+    server.events.removeAllListeners('request:start');
+    // The pick reuses the most-used copy's id: no second lookup.
+    expect(lookups).toEqual([['CPV: 09']]);
+  });
+
   it('says when nothing matches and points to browsing', async () => {
     await renderField();
     await typeQuery('zeppelin');
