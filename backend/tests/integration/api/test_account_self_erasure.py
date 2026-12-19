@@ -16,7 +16,7 @@ from app.api.auth.account_guards import ANONYMOUS_USER_EMAIL
 from app.api.auth.models import OAuthAccount, User
 from app.api.auth.services import mfa_service
 from app.api.auth.services.account_security import RECENT_SIGN_IN_WINDOW
-from app.api.auth.services.session_flow import SESSION_LOGOUT_CLEAR_SITE_DATA
+from app.api.auth.services.auth_backends import SESSION_LOGOUT_CLEAR_SITE_DATA
 from app.api.common.audit import AuditAction, AuditContext
 from app.api.data_collection.models.product import Product, ProductRevision
 from app.api.plugins.r9cam.models import Camera
