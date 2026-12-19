@@ -21,7 +21,7 @@ inputs:
     default: "false"
   restore-cache:
     description: >-
-      Restore and save the uv, pnpm and Playwright caches. Set "false" in any job that
+      Restore the uv, pnpm and Playwright caches (only runs on main save them). Set "false" in any job that
       holds deploy or publish credentials: a cache entry is written by whichever run got
       there first, so restoring one lets that run's files execute next to the credential.
     required: false
@@ -46,6 +46,9 @@ runs:
         version-file: .tool-versions
         enable-cache: ${{ inputs.restore-cache }}
         cache-dependency-glob: ${{ inputs.uv-cache-dependency-glob }}
+        # Only main writes caches: a PR can read main's entries, but nothing else
+        # reads a PR's, and per-PR copies push the repository past its cache quota.
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
 
     - name: Set up Python
       if: inputs.setup-python == 'true'
@@ -63,11 +66,19 @@ runs:
         runtime: node@${{ steps.versions.outputs.node }}
         cache: ${{ inputs.restore-cache == 'true' }}
         cache-dependency-path: pnpm-lock.yaml
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
         install: false
 
     - name: Cache Playwright browsers
-      if: inputs.setup-playwright == 'true' && inputs.restore-cache == 'true'
+      if: inputs.setup-playwright == 'true' && inputs.restore-cache == 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright|${{ runner.os }}|${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Restore Playwright browsers
+      if: inputs.setup-playwright == 'true' && inputs.restore-cache == 'true' && github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/ms-playwright
         key: playwright|${{ runner.os }}|${{ hashFiles('pnpm-lock.yaml') }}

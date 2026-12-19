@@ -65,7 +65,8 @@ jobs:
           # the docker-smoke builds, which write the compose `scope=<service>` caches.
           # One shared scope thrashes both. publish-images.yml reads it to start warm.
           cache-from: type=gha,scope=scan-${{ matrix.service }}
-          cache-to: type=gha,scope=scan-${{ matrix.service }},mode=max
+          # Empty off main: a dispatch on another branch must not add its own copy.
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,scope=scan-{0},mode=max', matrix.service) || '' }}
           # The www/app builds require their public URLs. These images are only
           # scanned, never deployed, so placeholders are fine; unused args on the
           # other services are ignored.
