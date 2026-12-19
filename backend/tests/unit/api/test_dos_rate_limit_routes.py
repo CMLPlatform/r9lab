@@ -4,7 +4,7 @@ from inspect import signature
 
 import httpx
 import pytest
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, params
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 from httpx import ASGITransport
@@ -34,7 +34,7 @@ def _dependency_names(route: APIRoute) -> set[str]:
     return {
         getattr(dependency.dependency, "__name__", "")
         for dependency in route.dependencies
-        if dependency.dependency is not None
+        if isinstance(dependency, params.Depends) and dependency.dependency is not None
     }
 
 
