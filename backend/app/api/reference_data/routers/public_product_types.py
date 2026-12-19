@@ -2,9 +2,10 @@
 
 from typing import Annotated
 
-from fastapi import Depends, Path
+from fastapi import Depends, Path, Request
 from fastapi_pagination import Page
 from pydantic import PositiveInt
+from starlette.responses import Response  # noqa: TC002 # Runtime annotation evaluation needs this.
 
 from app.api.common.crud.filtering import create_filter_dependency
 from app.api.common.routers.dependencies import AsyncSessionDep
@@ -21,6 +22,7 @@ from app.api.reference_data.routers.categorized_reads import (
 from app.api.reference_data.routers.public_support import ReferenceDataAPIRouter
 from app.api.reference_data.routers.reference_media import list_reference_media_reads
 from app.api.reference_data.schemas import CategoryRead, ProductTypeReadWithRelationships
+from app.core.responses import conditional_json_response
 
 router = ReferenceDataAPIRouter(prefix="/product-types", tags=["product-types"])
 _FILE_FILTER_DEPENDENCY = create_filter_dependency(FileFilter)
@@ -33,16 +35,18 @@ _IMAGE_FILTER_DEPENDENCY = create_filter_dependency(ImageFilter)
     summary="Get all product types with all relationships",
 )
 async def get_product_types(
+    request: Request,
     session: AsyncSessionDep,
     product_type_filter: ProductTypeFilterWithRelationshipsDep,
-) -> Page[ProductType]:
+) -> Page[ProductType] | Response:
     """Get a list of all product types with all relationships loaded."""
-    return await page_categorized_references(
+    payload = await page_categorized_references(
         session,
         ProductType,
         parent_filter=product_type_filter,
         read_schema=ProductTypeReadWithRelationships,
     )
+    return conditional_json_response(request, payload)
 
 
 @router.get(
@@ -51,16 +55,18 @@ async def get_product_types(
     summary="Get product type by ID with all relationships",
 )
 async def get_product_type(
+    request: Request,
     session: AsyncSessionDep,
     product_type_id: PositiveInt,
-) -> ProductType:
+) -> ProductType | Response:
     """Get a single product type by ID with all relationships loaded."""
-    return await require_categorized_reference(
+    payload = await require_categorized_reference(
         session,
         ProductType,
         product_type_id,
         read_schema=ProductTypeReadWithRelationships,
     )
+    return conditional_json_response(request, payload)
 
 
 @router.get(

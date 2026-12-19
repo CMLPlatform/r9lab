@@ -190,6 +190,22 @@ async def test_category_reads_support_conditional_get(api_client: AsyncClient, d
     assert second_response.status_code == status.HTTP_304_NOT_MODIFIED
 
 
+@pytest.mark.parametrize("prefix", ["materials", "product-types"])
+@pytest.mark.parametrize("detail", [False, True], ids=["list", "detail"])
+async def test_categorized_reference_reads_support_conditional_get(
+    api_client: AsyncClient, db_material: Material, db_product_type: ProductType, prefix: str, *, detail: bool
+) -> None:
+    """Material and product-type reads both send an ETag and answer a matching one with 304."""
+    resource_id = db_material.id if prefix == "materials" else db_product_type.id
+    url = f"/v1/{prefix}/{resource_id}" if detail else f"/v1/{prefix}"
+
+    first_response = await api_client.get(url)
+    second_response = await api_client.get(url, headers={"If-None-Match": first_response.headers["etag"]})
+
+    assert first_response.status_code == status.HTTP_200_OK
+    assert second_response.status_code == status.HTTP_304_NOT_MODIFIED
+
+
 async def test_admin_category_creation_supports_nested_subcategories(
     api_client_superuser: AsyncClient,
     db_taxonomy: Taxonomy,
