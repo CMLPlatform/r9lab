@@ -306,6 +306,9 @@ class Creator:
         return f"{self.family_names}, {self.given_names[:1]}."
 
 
+# Stands in for a DOI not yet known; the deposit script refuses a build that still holds it.
+PLACEHOLDER_DOI = "10.5281/zenodo.XXXXXXX"
+
 # Version DOI of software release v0.2.0, the last one to ship the pilot SQL dump.
 PILOT_DUMP_RELEASE_DOI = "10.5281/zenodo.19703316"
 
@@ -354,11 +357,10 @@ class ReleaseMetadata:
     # The title becomes permanent once the Zenodo record is published.
     title: str = "R9lab Teardown Dataset"
     version: str = "1.0"
-    year: int = 2026
     # The build date: datePublished in croissant.json, date-released in CITATION.cff.
     released: date = field(default_factory=lambda: datetime.now(tz=UTC).date())
-    # Placeholder until the Zenodo record exists; --doi substitutes the real one.
-    doi: str = "10.5281/zenodo.XXXXXXX"
+    # The DOI reserved on the Zenodo draft, passed as --doi.
+    doi: str = PLACEHOLDER_DOI
     # Names the salt generation, so two releases can be checked for linkability without the salt.
     pseudonym_salt_fingerprint: str = ""
     # The concept DOI resolves to the newest software release (same value as CITATION.cff).
@@ -367,7 +369,7 @@ class ReleaseMetadata:
     software_concept_doi: str = "10.5281/zenodo.16637742"
     # Must equal the title in the repository's CITATION.cff (tests/test_project_identity.py).
     software_title: str = "R9lab: an open research platform for product disassembly data"
-    software_version_doi: str = "10.5281/zenodo.XXXXXXX"
+    software_version_doi: str = PLACEHOLDER_DOI
     affiliation: str = "Institute of Environmental Sciences (CML), Leiden University"
     licence_name: str = "CC BY 4.0"
     licence_spdx: str = "CC-BY-4.0"
@@ -404,6 +406,11 @@ class ReleaseMetadata:
     def keywords(self) -> tuple[str, ...]:
         """Return the fixed subject keywords plus the most frequent product types."""
         return BASE_KEYWORDS + tuple(label for label, _ in self.product_classes[:MAX_PRODUCT_TYPE_KEYWORDS])
+
+    @property
+    def year(self) -> int:
+        """Return the year of release, as cited."""
+        return self.released.year
 
     @property
     def attribution(self) -> str:
@@ -1176,9 +1183,9 @@ def render_changelog(meta: ReleaseMetadata, stats: BuildStats) -> str:
 
 - First public release: {stats.records} records and {stats.images} images from contributors
   who accepted the contributor terms, licensed under {meta.licence_name}.
-- Tabular records plus an image tree, replacing the PostgreSQL dump
-  (`RELab-pilot-dataset.sql.zst`) that shipped inside software release v0.2.0
-  ({PILOT_DUMP_RELEASE_DOI}). That pilot file is superseded, not retracted.
+- Tabular records plus an image tree. This is a new, differently scoped release, not a
+  new version of the PostgreSQL dump (`RELab-pilot-dataset.sql.zst`) that shipped inside
+  software release v0.2.0 ({PILOT_DUMP_RELEASE_DOI}); that pilot file stays as it was.
 - Reference tables (taxonomy, categories, materials, product types, units) are frozen into
   the release so record foreign keys stay resolvable.
 - Owner identity replaced by stable pseudonyms; no account data is included.
@@ -2128,7 +2135,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--version", default=ReleaseMetadata.version, help="dataset version")
-    parser.add_argument("--doi", default=ReleaseMetadata.doi, help="DOI once the Zenodo record exists")
+    parser.add_argument(
+        "--doi",
+        default=ReleaseMetadata.doi,
+        help="DOI reserved on the Zenodo draft; the deposit refuses a build without one",
+    )
     parser.add_argument(
         "--software-doi",
         default=ReleaseMetadata.software_version_doi,

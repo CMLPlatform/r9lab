@@ -6,11 +6,19 @@ import httpx
 import pytest
 
 from scripts import zenodo_deposit as zenodo
-from scripts.build_dataset_release import CROISSANT_FILES, BuildStats, ReleaseMetadata, render_croissant
+from scripts.build_dataset_release import (
+    CROISSANT_FILES,
+    BuildStats,
+    ReleaseMetadata,
+    render_citation_cff,
+    render_croissant,
+)
 from scripts.zenodo_deposit import (
     build_metadata,
+    deposit,
     fetch_deposition,
     main,
+    read_citation,
     read_croissant,
     release_files,
     upload_files,
@@ -24,10 +32,11 @@ DIGESTS = dict.fromkeys(CROISSANT_FILES, "0" * 64)
 
 
 def _release_dir(tmp_path: Path) -> Path:
-    """Return a directory holding the two files ``release_files`` insists on."""
+    """Return a directory holding the files ``release_files`` reads before verifying."""
     root = tmp_path / "release"
     root.mkdir()
     (root / "README.md").write_text("a release\n", encoding="utf-8")
+    (root / "croissant.json").write_text('{"identifier": "https://doi.org/10.5281/zenodo.1234567"}', encoding="utf-8")
     (root / "SHA256SUMS").write_text("abc  README.md\n", encoding="utf-8")
     return root
 
@@ -44,7 +53,7 @@ def test_release_files_returns_the_archive_when_verification_passes(tmp_path, mo
     monkeypatch.setattr(zenodo, "verify", lambda _root: [])
     root = _release_dir(tmp_path)
     names = sorted(path.name for path in release_files(root))
-    assert names == ["README.md", "SHA256SUMS"]
+    assert names == ["README.md", "SHA256SUMS", "croissant.json"]
 
 
 def test_release_files_reports_a_missing_file_before_verifying(tmp_path, monkeypatch) -> None:
@@ -122,10 +131,77 @@ def test_metadata_is_read_from_the_built_release(tmp_path) -> None:
         render_croissant(meta, BuildStats(records=4), DIGESTS, ["image/jpeg"]), encoding="utf-8"
     )
 
-    metadata = build_metadata(ReleaseMetadata(), read_croissant(tmp_path))
+    metadata = build_metadata({"authors": []}, read_croissant(tmp_path))
 
     assert metadata["title"] == f"{meta.title} v1.1"
     assert metadata["version"] == "1.1"
     assert "Coffee machines" in metadata["description"]
     assert "Coffee machines" in metadata["keywords"]
     assert metadata["related_identifiers"][0]["identifier"] == "10.5281/zenodo.111"
+
+
+def _placeholder_build(tmp_path: Path) -> Path:
+    """Return a release directory whose artefacts still carry the build's placeholder DOI."""
+    root = _release_dir(tmp_path)
+    meta = ReleaseMetadata(software_version_doi="10.5281/zenodo.111")
+    (root / "croissant.json").write_text(
+        render_croissant(meta, BuildStats(records=1), DIGESTS, ["image/jpeg"]), encoding="utf-8"
+    )
+    return root
+
+
+def test_deposit_refuses_a_build_that_still_holds_the_placeholder_doi(tmp_path, monkeypatch) -> None:
+    """A published record keeps its files forever, so a placeholder DOI never leaves the host."""
+    monkeypatch.setattr(zenodo, "verify", lambda _root: [])
+
+    def no_network(_sandbox: bool) -> str:  # noqa: FBT001  # mirrors read_token
+        msg = "the deposit got past the placeholder check"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(zenodo, "read_token", no_network)
+    with pytest.raises(SystemExit, match="placeholder DOI"):
+        deposit(_placeholder_build(tmp_path), sandbox=True, deposition_id=42)
+
+
+def test_zenodo_creators_are_the_citation_file_authors(tmp_path) -> None:
+    """A --credit name in CITATION.cff is a creator on the Zenodo record too."""
+    meta = ReleaseMetadata(named_lab_contributors=("Ada Lovelace",), software_version_doi="10.5281/zenodo.111")
+    (tmp_path / "CITATION.cff").write_text(render_citation_cff(meta), encoding="utf-8")
+    (tmp_path / "croissant.json").write_text(
+        render_croissant(meta, BuildStats(records=1), DIGESTS, ["image/jpeg"]), encoding="utf-8"
+    )
+
+    creators = build_metadata(read_citation(tmp_path), read_croissant(tmp_path))["creators"]
+
+    assert [creator["name"] for creator in creators] == ["Van Lierde, Simon", "Donati, Franco", "Lovelace, Ada"]
+    assert creators[0]["orcid"] == "0009-0006-6953-909X"
+    assert "orcid" not in creators[2]
+    assert {creator["affiliation"] for creator in creators} == {meta.affiliation}
+
+
+def test_an_upload_names_the_draft_whose_doi_the_build_carries(tmp_path, monkeypatch) -> None:
+    """A fresh draft gets a DOI the build cannot have, so an upload always names its draft."""
+    monkeypatch.setattr("sys.argv", ["zenodo_deposit", "--dir", str(tmp_path)])
+    with pytest.raises(SystemExit, match="--deposition"):
+        main()
+
+
+def test_deposit_refuses_a_draft_reserved_under_another_doi(tmp_path, monkeypatch) -> None:
+    """Files that cite one DOI must not land in a record that resolves under another."""
+    monkeypatch.setattr(zenodo, "verify", lambda _root: [])
+    monkeypatch.setattr(zenodo, "read_token", lambda _sandbox: "token")
+    puts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            puts.append(request.url.path)
+        draft = {"doi": "10.5281/zenodo.7654321"}
+        return httpx.Response(200, json={"id": 42, "metadata": {"prereserve_doi": draft}, "links": {}})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        zenodo.httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)
+    )
+    with pytest.raises(SystemExit, match=r"10\.5281/zenodo\.7654321"):
+        deposit(_release_dir(tmp_path), sandbox=True, deposition_id=42)
+    assert puts == []

@@ -2573,6 +2573,7 @@ dependencies = [
 dataset-release = [
     { name = "mlcroissant" },
     { name = "pyarrow" },
+    { name = "pyyaml" },
 ]
 dev = [
     { name = "mjml" },
@@ -2658,6 +2659,7 @@ requires-dist = [
 dataset-release = [
     { name = "mlcroissant", specifier = ">=1.1.1" },
     { name = "pyarrow", specifier = ">=21.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.2" },
 ]
 dev = [
     { name = "mjml", specifier = ">=0.11.1" },

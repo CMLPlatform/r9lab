@@ -73,6 +73,7 @@ from scripts.build_dataset_release import (
     pseudonymise,
     read_parquet,
     reject_shared_accounts,
+    render_changelog,
     render_citation_cff,
     render_contributors,
     render_croissant,
@@ -296,7 +297,7 @@ def test_parse_checksums_rejects_a_malformed_line() -> None:
 ### Attribution and generated metadata ###
 def test_attribution_string_is_verbatim() -> None:
     """The attribution string is fixed copy; it must render exactly as agreed."""
-    assert ReleaseMetadata().attribution == (
+    assert ReleaseMetadata(released=date(2026, 5, 1)).attribution == (
         "R9lab Teardown Dataset v1.0 (2026). Van Lierde, S. & Donati, F. "
         "Institute of Environmental Sciences (CML), Leiden University. "
         "DOI: 10.5281/zenodo.XXXXXXX. Licensed under CC BY 4.0."
@@ -308,6 +309,20 @@ def test_attribution_substitutes_a_real_doi() -> None:
     meta = ReleaseMetadata(doi="10.5281/zenodo.12345678")
     assert "DOI: 10.5281/zenodo.12345678." in meta.attribution
     assert "XXXXXXX" not in meta.attribution
+
+
+def test_attribution_year_is_the_release_year() -> None:
+    """A release built in a later year cites that year, not the year the script was written."""
+    assert "v1.0 (2031)." in ReleaseMetadata(released=date(2031, 1, 15)).attribution
+
+
+def test_changelog_names_its_version_and_keeps_the_pilot_dump_standing() -> None:
+    """The pilot dump is a different release, not an older version of this one."""
+    meta = ReleaseMetadata(version="2.1", released=date(2031, 1, 15))
+    changelog = " ".join(render_changelog(meta, BuildStats(records=3, images=2)).split())
+    assert "## v2.1: 2031-01-15" in changelog
+    assert "a new, differently scoped release" in changelog
+    assert "superseded" not in changelog
 
 
 ### Scope derived from the data ###
