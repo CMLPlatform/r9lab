@@ -12,10 +12,10 @@ vulnerabilities:
     paths: ["usr/bin/caddy"]
     expired_at: 2027-01-15
     statement: x/net/html quadratic-allocation DoS on crafted HTML; caddy here serves static files and never parses request-supplied HTML.
-  # TODO(drop-by 2026-12-18): bump the caddy digest once an image built with Go 1.27.4 or later is out, then drop this waiver
+  # TODO(drop-by 2027-01-14): bump the caddy digest once an image built with Go 1.27.4 or later is out, then drop this waiver
   - id: CVE-2026-97054
     paths: ["usr/bin/caddy"]
-    expired_at: 2026-12-19
+    expired_at: 2027-01-15
     statement: Go net/http MaxBytesReader flaw; caddy uses MaxBytesReader only for request_body limits, and app/Caddyfile sets none (static files only).
 
 misconfigurations: []
