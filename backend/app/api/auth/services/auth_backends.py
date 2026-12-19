@@ -24,6 +24,7 @@ ACCESS_TOKEN_TTL = auth_settings.access_token_ttl_seconds
 COOKIE_DOMAIN: str | None = None
 COOKIE_PATH: str = "/"
 AUTH_COOKIE_NAMES = (AUTH_COOKIE_NAME, REFRESH_COOKIE_NAME)
+SESSION_LOGOUT_CLEAR_SITE_DATA = '"cache", "cookies", "storage"'
 
 cookie_transport = CookieTransport(
     cookie_name=AUTH_COOKIE_NAME,
@@ -63,8 +64,8 @@ def set_session_auth_cookies(response: Response, *, access_token: str, refresh_t
     )
 
 
-def clear_auth_cookies(response: Response) -> None:
-    """Delete browser auth cookies from the current scope."""
+def end_browser_session(response: Response) -> None:
+    """Delete browser auth cookies from the current scope and clear the site's browser data."""
     for name in AUTH_COOKIE_NAMES:
         response.delete_cookie(
             name,
@@ -74,6 +75,7 @@ def clear_auth_cookies(response: Response) -> None:
             httponly=True,
             samesite="lax",
         )
+    response.headers["Clear-Site-Data"] = SESSION_LOGOUT_CLEAR_SITE_DATA
 
 
 bearer_transport = BearerTransport(tokenUrl="/v1/auth/bearer/login")

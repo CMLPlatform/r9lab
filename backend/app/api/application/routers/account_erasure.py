@@ -22,11 +22,10 @@ from app.api.auth.dependencies import (
 from app.api.auth.models import User
 from app.api.auth.schemas import StepUpRequest
 from app.api.auth.services.account_security import revoke_user_refresh_tokens
-from app.api.auth.services.auth_backends import clear_auth_cookies
+from app.api.auth.services.auth_backends import end_browser_session
 from app.api.auth.services.email.service import send_account_deleted_notification
 from app.api.auth.services.mfa_flow import require_step_up
 from app.api.auth.services.rate_limiter import LOGIN_IP_RATE_LIMIT
-from app.api.auth.services.session_flow import SESSION_LOGOUT_CLEAR_SITE_DATA
 from app.api.common.audiences import AdminAPIRouter, PublicAPIRouter
 from app.api.common.audit import AuditAction, AuditContext, audit_event
 from app.api.common.exceptions import BadRequestError
@@ -141,5 +140,4 @@ async def delete_own_account(
     except Exception:
         logger.exception("Could not revoke refresh tokens after a self-service account deletion")
     await send_account_deleted_notification(email, username, background_tasks=background_tasks)
-    clear_auth_cookies(response)
-    response.headers["Clear-Site-Data"] = SESSION_LOGOUT_CLEAR_SITE_DATA
+    end_browser_session(response)

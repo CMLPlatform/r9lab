@@ -38,7 +38,7 @@
 5 app.api.auth.services.account_security.x_revoke_user_refresh_tokens
 5 app.api.auth.services.account_security.x_verify_current_password
 18 app.api.auth.services.auth_backends.x_build_authentication_backends
-9 app.api.auth.services.auth_backends.x_clear_auth_cookies
+9 app.api.auth.services.auth_backends.x_end_browser_session
 10 app.api.auth.services.auth_backends.x_get_token_strategy
 6 app.api.auth.services.auth_backends.x_set_browser_auth_cookie
 2 app.api.auth.services.auth_backends.x_set_session_auth_cookies
