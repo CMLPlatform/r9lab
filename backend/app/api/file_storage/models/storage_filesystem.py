@@ -29,10 +29,6 @@ class FileSystemStorage(BaseStorage):
         """Create the storage directory if needed."""
         self._path.mkdir(parents=True, exist_ok=True)
 
-    def get_name(self, name: str) -> str:
-        """Normalize a file name for storage."""
-        return secure_filename(Path(name).name)
-
     async def list_names(self, *, min_age_seconds: float) -> list[str]:
         """Return the names of files in the directory that are at least ``min_age_seconds`` old."""
         cutoff = time.time() - min_age_seconds

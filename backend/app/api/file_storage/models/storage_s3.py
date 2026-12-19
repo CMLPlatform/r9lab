@@ -124,10 +124,6 @@ class S3Storage(BaseStorage):
         # Only flat names: a nested key was not written through this backend.
         return [name for name in names if name and Path(name).name == name]
 
-    def get_name(self, name: str) -> str:
-        """Normalize a file name for storage."""
-        return secure_filename(Path(name).name)
-
     def get_path(self, name: str) -> str:
         """Return the public URL for a stored object."""
         filename = secure_filename(Path(name).name)

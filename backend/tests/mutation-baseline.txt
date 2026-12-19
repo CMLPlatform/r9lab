@@ -338,10 +338,7 @@
 7 app.api.file_storage.models.storage_s3.xǁS3Storageǁ__init__
 1 app.api.file_storage.models.storage_s3.xǁS3Storageǁ_s3_key
 3 app.api.file_storage.models.storage_s3.xǁS3Storageǁwrite
-3 app.api.file_storage.models.storage_types.xǁ_BaseStorageTypeǁ__init__
 10 app.api.file_storage.models.storage_types.xǁ_BaseStorageTypeǁprocess_bind_param
-4 app.api.file_storage.models.storage_types.xǁFileTypeǁ__init__
-4 app.api.file_storage.models.storage_types.xǁImageTypeǁ__init__
 2 app.api.file_storage.parents.x_parent_model_for_type
 1 app.api.file_storage.parents.x_register_media_parent
 1 app.api.file_storage.schemas.x_empty_str_to_none
