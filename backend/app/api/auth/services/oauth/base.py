@@ -49,8 +49,6 @@ if TYPE_CHECKING:
     from fastapi_users.jwt import SecretType
 
 OAuthRedirectStatus = Literal["success", "error", "mfa_required"]
-OAUTH_STATUS_ERROR = "error"
-OAUTH_STATUS_MFA_REQUIRED = "mfa_required"
 OAUTH_CODE_REJECTED = "OAUTH_CODE_REJECTED"
 OAUTH_PROVIDER_UNAVAILABLE = "OAUTH_PROVIDER_UNAVAILABLE"
 
@@ -207,10 +205,11 @@ def create_oauth_result_redirect(
         fragment.pop(key, None)
 
     fragment["status"] = status
-    if status == OAUTH_STATUS_ERROR and error:
-        fragment["error"] = error
-    if status == OAUTH_STATUS_MFA_REQUIRED and mfa_handoff:
-        fragment["mfa_handoff"] = mfa_handoff
+    match status:
+        case "error" if error:
+            fragment["error"] = error
+        case "mfa_required" if mfa_handoff:
+            fragment["mfa_handoff"] = mfa_handoff
 
     parts[4] = urlencode(query)
     parts[5] = urlencode(fragment)
