@@ -147,6 +147,13 @@ describe('ProductTypeField', () => {
       await fireEvent.press(await screen.findByRole('button', { name: 'Close' }));
 
       await waitFor(() => expect(sendEvent).toHaveBeenCalledWith(expect.anything(), 'focus'));
+      // The focus target is the component behind the Browse host: they share its press handler.
+      const target = sendEvent.mock.calls.at(-1)?.[0] as unknown as {
+        props: { onClick?: unknown };
+      };
+      const { onClick } = screen.getByRole('button', { name: 'Browse categories' }).props;
+      expect(onClick).toEqual(expect.any(Function));
+      expect(target.props.onClick).toBe(onClick);
     } finally {
       sendEvent.mockRestore();
       restorePlatform();
