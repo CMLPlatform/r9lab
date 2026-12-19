@@ -61,6 +61,27 @@ deploy-host inputs in the gitignored root `.env`, runtime secrets in gitignored 
 files, optional backend-only local overrides in `backend/.env.dev`, and framework and test files such
 as `app/.env.development` and `backend/.env.test`.
 
+## How it works
+
+The FastAPI backend holds the data and is the only part that talks to the data stores. It keeps
+records in PostgreSQL, sessions and caches in Redis, and uploaded images and files on disk. In
+production it scans uploads with ClamAV first. The Expo app is the client for data entry and
+browsing; its web build is served by Caddy. The Astro website and the docs site are static. r9cam
+camera devices pair with the backend and send it images. [System
+design](https://docs.r9lab.io/architecture/system-design/) has the full picture.
+
+```mermaid
+flowchart LR
+    App["Expo app<br>(Caddy for web)"] --> API["FastAPI backend"]
+    Cam["r9cam devices"] --> API
+    WWW["Astro website"]
+    Docs["Docs site"]
+    API --> PG[("PostgreSQL")]
+    API --> Redis[("Redis")]
+    API --> Files[("File storage")]
+    API --> ClamAV["ClamAV"]
+```
+
 ## Common Commands
 
 ```bash
@@ -82,6 +103,7 @@ CI runs axe scans across `www/`, `docs/`, and `app/`, and accessibility lint on 
 - [Live Platform](https://app.r9lab.io)
 - [Documentation](https://docs.r9lab.io)
 - [API Docs](https://docs.r9lab.io/api/public/)
+- [Public OpenAPI document](https://docs.r9lab.io/api/schemas/openapi.public.json)
 - [Roadmap](https://docs.r9lab.io/project/roadmap)
 - Related: [CMLPlatform/monitoring](https://github.com/CMLPlatform/monitoring) for the shared
   OpenTelemetry observability stack (Grafana, Loki, Tempo, Prometheus)
