@@ -19,9 +19,9 @@ export const useRecentCategories = create<RecentCategoriesState>()(
       recordRecent: (category) =>
         set((state) => ({
           // A recent is a plain card: no browse link, and its id may be a category id.
-          // The name is the stable key.
+          // The name is the stable key: a stored product type id could outlive its row.
           recents: [
-            { ...category, childCount: 0 },
+            { ...category, childCount: 0, productTypeId: undefined },
             ...state.recents.filter((c) => c.name !== category.name),
           ].slice(0, MAX_RECENTS),
         })),

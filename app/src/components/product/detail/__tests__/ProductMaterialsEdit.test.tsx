@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { HttpResponse, http } from 'msw';
+import { View } from 'react-native';
 import ProductMaterials from '@/components/product/detail/ProductMaterials';
 import { API_URL } from '@/config';
 import {
@@ -161,17 +162,27 @@ describe('ProductMaterials edit mode', () => {
           return HttpResponse.json({});
         }),
       );
-      await renderEdit(bill([aluminum]));
+      const focus = jest.spyOn(View.prototype as unknown as { focus: () => void }, 'focus');
+      try {
+        await renderEdit(bill([aluminum]));
 
-      const stops = screen.getAllByRole('radio').map((radio) => radio.props.tabIndex);
-      expect(stops).toEqual([0, -1, -1, -1]);
+        const stops = screen.getAllByRole('radio').map((radio) => radio.props.tabIndex);
+        expect(stops).toEqual([0, -1, -1, -1]);
 
-      await fireEvent(screen.getByRole('radio', { name: 'Unit: g' }), 'keyDown', {
-        key: 'ArrowRight',
-        preventDefault: jest.fn(),
-      });
+        await fireEvent(screen.getByRole('radio', { name: 'Unit: g' }), 'keyDown', {
+          key: 'ArrowRight',
+          preventDefault: jest.fn(),
+        });
 
-      await waitFor(() => expect(body).toEqual({ unit: 'kg' }));
+        await waitFor(() => expect(body).toEqual({ unit: 'kg' }));
+        // The mocked View shares one focus mock across instances; its call context is the chip.
+        const focused = focus.mock.contexts.at(-1) as { props: { onClick?: unknown } } | undefined;
+        const { onClick } = screen.getByRole('radio', { name: 'Unit: kg' }).props;
+        expect(onClick).toEqual(expect.any(Function));
+        expect(focused?.props.onClick).toBe(onClick);
+      } finally {
+        focus.mockRestore();
+      }
     });
 
     it('steps on from the unit last asked for while a save is in flight', async () => {

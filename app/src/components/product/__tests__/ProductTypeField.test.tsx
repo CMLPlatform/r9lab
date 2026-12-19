@@ -60,12 +60,20 @@ describe('ProductTypeField', () => {
     );
 
   it('picks a type from what the search matches and clears the field', async () => {
+    const lookups: string[][] = [];
+    server.events.on('request:start', ({ request }) => {
+      const names = new URL(request.url).searchParams.getAll('name[in]');
+      if (names.length) lookups.push(names);
+    });
     await renderField();
     await typeQuery('petrol');
 
     await fireEvent.press(await screen.findByRole('button', { name: 'Petroleum products' }));
 
     await waitFor(() => expect(onTypeChange).toHaveBeenCalledWith(77));
+    server.events.removeAllListeners('request:start');
+    // A search match already carries its product type id: no lookup by name.
+    expect(lookups).toEqual([]);
     expect(screen.getByLabelText('Choose a product type').props.value).toBe('');
     // The matches go at once, not after the 300 ms debounce: a second tap must not pick again.
     expect(screen.queryByText('1 match')).toBeNull();
@@ -73,6 +81,43 @@ describe('ProductTypeField', () => {
     expect(screen.getAllByRole('button', { name: 'Petroleum products' })).toHaveLength(1);
     expect(screen.getByText('Suggestions')).toBeOnTheScreen();
     expect(useRecentCategories.getState().recents.map((c) => c.name)).toEqual(['CPV: 09']);
+    // A recent is resolved by name when picked again: a stored id could outlive its row.
+    expect(useRecentCategories.getState().recents[0].productTypeId).toBeUndefined();
+  });
+
+  it('picks a type that is both recent and most used with no lookup by name', async () => {
+    server.use(
+      http.get(`${API_URL}/stats/categories`, () =>
+        HttpResponse.json({
+          generated_at: '',
+          limit: 10,
+          scope: 'all',
+          categories: [{ name: 'CPV: 09', count: 3 }],
+        }),
+      ),
+    );
+    const lookups: string[][] = [];
+    server.events.on('request:start', ({ request }) => {
+      const names = new URL(request.url).searchParams.getAll('name[in]');
+      if (names.length) lookups.push(names);
+    });
+    useRecentCategories.setState({ recents: [{ ...PRODUCT_TYPES[1], childCount: 0 }] });
+    await renderField();
+    // The most-used list resolves its names once; let that land before the pick.
+    await waitFor(() => expect(lookups).toEqual([['CPV: 09']]));
+    await act(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+    });
+
+    // Listed once, though it is both a recent and a most-used type.
+    const options = screen.getAllByRole('button', { name: 'Petroleum products' });
+    expect(options).toHaveLength(1);
+    await fireEvent.press(options[0]);
+
+    await waitFor(() => expect(onTypeChange).toHaveBeenCalledWith(77));
+    server.events.removeAllListeners('request:start');
+    // The pick reuses the most-used copy's id: no second lookup.
+    expect(lookups).toEqual([['CPV: 09']]);
   });
 
   it('says when nothing matches and points to browsing', async () => {
@@ -147,6 +192,13 @@ describe('ProductTypeField', () => {
       await fireEvent.press(await screen.findByRole('button', { name: 'Close' }));
 
       await waitFor(() => expect(sendEvent).toHaveBeenCalledWith(expect.anything(), 'focus'));
+      // The focus target is the component behind the Browse host: they share its press handler.
+      const target = sendEvent.mock.calls.at(-1)?.[0] as unknown as {
+        props: { onClick?: unknown };
+      };
+      const { onClick } = screen.getByRole('button', { name: 'Browse categories' }).props;
+      expect(onClick).toEqual(expect.any(Function));
+      expect(target.props.onClick).toBe(onClick);
     } finally {
       sendEvent.mockRestore();
       restorePlatform();

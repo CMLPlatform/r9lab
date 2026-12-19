@@ -191,9 +191,17 @@ function BrowseCategories({
   );
 }
 
+/** One item per name, at its first position, keeping a copy with a product type id if any. */
 function dedupeByName(items: CPVCategory[]): CPVCategory[] {
-  const seen = new Set<string>();
-  return items.filter((item) => !seen.has(item.name) && seen.add(item.name));
+  const byName = new Map<string, CPVCategory>();
+  for (const item of items) {
+    const kept = byName.get(item.name);
+    // Map.set on an existing key keeps its position, so the visible order stays the same.
+    if (!kept || (kept.productTypeId === undefined && item.productTypeId !== undefined)) {
+      byName.set(item.name, item);
+    }
+  }
+  return [...byName.values()];
 }
 
 function TypeOption({
