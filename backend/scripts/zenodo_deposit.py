@@ -171,10 +171,19 @@ def upload_files(client: httpx.Client, bucket_url: str, directory: Path, files: 
 
 
 def check_reserved_doi(deposition: Mapping[str, Any], croissant: Mapping[str, Any]) -> None:
-    """Refuse a draft whose reserved DOI is not the one the release files cite."""
+    """Refuse a draft whose reserved DOI is missing or is not the one the release files cite.
+
+    Without a reserved DOI, Zenodo mints a new one at publish, which the files would not cite.
+    """
     reserved = (deposition.get("metadata", {}).get("prereserve_doi") or {}).get("doi")
     cited = croissant["identifier"].removeprefix("https://doi.org/")
-    if reserved and reserved != cited:
+    if not reserved:
+        msg = (
+            f"Draft {deposition['id']} has no reserved DOI. Reserve the DOI on the draft in the Zenodo "
+            "web UI, rebuild with it as --doi, and upload again."
+        )
+        raise SystemExit(msg)
+    if reserved.casefold() != cited.casefold():
         msg = f"Draft {deposition['id']} reserved {reserved}, but the release cites {cited}; refusing to upload."
         raise SystemExit(msg)
 

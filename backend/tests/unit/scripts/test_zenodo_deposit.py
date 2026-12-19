@@ -186,23 +186,36 @@ def test_an_upload_names_the_draft_whose_doi_the_build_carries(tmp_path, monkeyp
         main()
 
 
-def test_deposit_refuses_a_draft_reserved_under_another_doi(tmp_path, monkeypatch) -> None:
-    """Files that cite one DOI must not land in a record that resolves under another."""
+def _fake_zenodo(monkeypatch, draft_metadata: dict[str, Any]) -> list[str]:
+    """Serve one draft holding *draft_metadata* to the deposit script; return the PUT paths it sent."""
     monkeypatch.setattr(zenodo, "verify", lambda _root: [])
     monkeypatch.setattr(zenodo, "read_token", lambda _sandbox: "token")
-    puts = []
+    puts: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "PUT":
             puts.append(request.url.path)
-        draft = {"doi": "10.5281/zenodo.7654321"}
-        return httpx.Response(200, json={"id": 42, "metadata": {"prereserve_doi": draft}, "links": {}})
+        return httpx.Response(200, json={"id": 42, "metadata": draft_metadata, "links": {}})
 
     real_client = httpx.Client
     monkeypatch.setattr(
         zenodo.httpx, "Client", lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)
     )
+    return puts
+
+
+def test_deposit_refuses_a_draft_reserved_under_another_doi(tmp_path, monkeypatch) -> None:
+    """Files that cite one DOI must not land in a record that resolves under another."""
+    puts = _fake_zenodo(monkeypatch, {"prereserve_doi": {"doi": "10.5281/zenodo.7654321"}})
     with pytest.raises(SystemExit, match=r"10\.5281/zenodo\.7654321"):
+        deposit(_release_dir(tmp_path), sandbox=True, deposition_id=42)
+    assert puts == []
+
+
+def test_deposit_refuses_a_draft_with_no_reserved_doi(tmp_path, monkeypatch) -> None:
+    """Zenodo mints a fresh DOI at publish when none is reserved, and the files would not cite it."""
+    puts = _fake_zenodo(monkeypatch, {})
+    with pytest.raises(SystemExit, match="no reserved DOI"):
         deposit(_release_dir(tmp_path), sandbox=True, deposition_id=42)
     assert puts == []
 
