@@ -213,9 +213,11 @@ To reproduce a failed `Container Security` job, build the image with the repo ro
 `.github/workflows/container-images.yml`: `trivy image --ignore-unfixed --severity HIGH,CRITICAL
 --ignorefile .github/trivyignore.yaml <image>`. Rebuild with `--no-cache` first: a cached layer
 keeps an old package set and shows alpine findings that are already fixed. A finding in an OS
-package with a fix means the pinned base digest is stale, so bump it. A Go CVE in the `caddy`
-binary has no upstream rebuild: add it to `.github/trivyignore.yaml` with an expiry and a note on
-why it is not reachable.
+package with a fix means the pinned base digest is stale, so bump it. The `caddy` binary is built
+from source in `app/Dockerfile`: a Go standard library CVE means bumping the
+`caddy:2-builder-alpine` digest, and a Go module CVE means adding or raising a `--replace` there.
+Waive a finding in `.github/trivyignore.yaml`, with an expiry and a note on why it is not
+reachable, only when no fixed version exists.
 
 ## Backend Development
 
