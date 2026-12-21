@@ -70,7 +70,7 @@ catalog:
   # 7.0 is the native compiler and drops the programmatic API `astro check`
   # loads, breaking typecheck in docs/ and www/. Renovate blocks 7.0.x only, so
   # 7.1 arrives as a PR whose docs/www typecheck says whether the API is back.
-  typescript: ^6.0.3
+  typescript: ^7.0.0
   # Deploys www and docs to Cloudflare Workers (deploy-sites.yml).
   wrangler: ^4.140.0
 
