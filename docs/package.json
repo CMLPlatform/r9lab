@@ -28,7 +28,7 @@
     "@mermaid-js/layout-elk": "^1.0.0",
     "@scalar/api-reference": "^1.78.1",
     "astro": "catalog:",
-    "mermaid": "^12.0.0",
+    "mermaid": "^13.0.0",
     "satteri": "0.11.7"
   },
   "devDependencies": {
