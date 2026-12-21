@@ -492,8 +492,8 @@ importers:
         specifier: 0.43.2
         version: 0.43.2(astro@7.4.13(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
       '@mermaid-js/layout-elk':
-        specifier: ^1.0.0
-        version: 1.0.2(mermaid@12.4.0)
+        specifier: ^13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
       '@scalar/api-reference':
         specifier: ^1.78.1
         version: 1.86.0(@oxc-project/types@0.160.0)(change-case@5.4.4)(esbuild@0.28.2)(lightningcss@1.33.0)(qrcode@1.5.4)(rolldown@1.3.4)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(zod@4.6.7)
@@ -2685,11 +2685,15 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@mermaid-js/layout-elk@1.0.2':
-    resolution: {integrity: sha512-S4mwtUWus25vTz/J0lfKMEBk34c+InNOIW2r0hTa8Texoe6+l6Tzh4paLpqAph3vorwZayd7AcWqIUMt8/+4pw==}
-    engines: {node: '>=22.12.0'}
+  '@mermaid-js/core@13.0.0':
+    resolution: {integrity: sha512-JRZ3X1hfxN/WOmtM+7eAAFoqOmnPWjti4i6O7csP7YVSVtwETZFMHdtj7uZ+sP1AqbOElO9cPCCPMdF6NZmjmQ==}
+    engines: {node: '>=20'}
+
+  '@mermaid-js/layout-elk@13.0.0':
+    resolution: {integrity: sha512-Lf3/uJ6U989ygPYG4QA0kjald1vNONrsEXBCtdBU6sz8Nsek7t+oX3DnrnDOoJnSl2yj5w4dppDIDCmKL2sveQ==}
+    engines: {node: '>=20'}
     peerDependencies:
-      mermaid: ^12.0.0
+      '@mermaid-js/core': 13.0.0
 
   '@mermaid-js/parser@2.0.1':
     resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
@@ -5710,6 +5714,9 @@ packages:
 
   electron-to-chromium@1.5.496:
     resolution: {integrity: sha512-4sf4mO47X5zvV2sdcuxiI2JCk7isjijaim3YGhl3bleY+fOf7dvua8Ucg889v3htWk8bP3T2+eYVxx9bUGTvPQ==}
+
+  elkjs@0.12.0:
+    resolution: {integrity: sha512-YZcKynxVxYoKIOEpywEPwCFdg+BTbxQRNf3pbwdDCvc8O3kQD8bmIwSxKU1eOTVc4Xo+VG9Te+575mlfvOrhEQ==}
 
   elkjs@0.12.2:
     resolution: {integrity: sha512-YC42gyUwsOeKWB/EVTr1abEnNhDEoz+qeLshCBufNW0qrJPcxk+/s1lih4Sbke4BOgjficJGvJ2D9jL/QTC/ew==}
@@ -12521,15 +12528,12 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@mermaid-js/layout-elk@1.0.2(mermaid@12.4.0)':
+  '@mermaid-js/core@13.0.0': {}
+
+  '@mermaid-js/layout-elk@13.0.0(@mermaid-js/core@13.0.0)':
     dependencies:
-      d3: 7.9.2
-      dagre-d3-es: 7.0.14
-      dayjs: 1.11.23
-      dompurify: 3.5.0
-      elkjs: 0.12.2
-      katex: 0.18.10
-      mermaid: 12.4.0
+      '@mermaid-js/core': 13.0.0
+      elkjs: 0.12.0
 
   '@mermaid-js/parser@2.0.1':
     dependencies:
@@ -15906,6 +15910,8 @@ snapshots:
   ee-first@1.1.1: {}
 
   electron-to-chromium@1.5.496: {}
+
+  elkjs@0.12.0: {}
 
   elkjs@0.12.2: {}
 
