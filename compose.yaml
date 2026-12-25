@@ -160,7 +160,7 @@ services:
 
   postgres:
     !!merge <<: *stateful-hardening
-    image: postgres:18@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+    image: postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
     restart: unless-stopped
     # Hard cap matching the tuning below. These two must move together: the
     # kernel OOM-kills a backend if the cgroup limit is breached, and Postgres
