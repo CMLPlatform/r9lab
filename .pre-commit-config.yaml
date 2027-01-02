@@ -38,7 +38,7 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
 
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    rev: a8821fe59d8acea05adef9c37bbe982230518200  # frozen: v1.34.0
     hooks:
       - id: zizmor
         args: [ "--min-confidence=high" ]
@@ -59,7 +59,7 @@ repos:
         exclude: (^|/)(node_modules|\.venv)/
 
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: fb3d172721d67324b2b85cce07abe9caa3cea492  # frozen: v4.20.1
+    rev: 6f4a16cf29cd6b5b77ec0d83df5e4339a38595a1  # frozen: v4.21.3
     hooks:
       - id: commitizen
         stages: [ commit-msg ]
@@ -71,12 +71,12 @@ repos:
 
   # The citation files and package manifests must agree (CITATION.cff is the source).
   - repo: https://github.com/simonvanlierde/citesync
-    rev: ba91852652f14682078fc0d93d7123ad5131d289  # frozen: v0.6.0
+    rev: 68d2b9dbe330580dbcbb40b1937923b9bcbf67f1  # frozen: v0.10.0
     hooks:
       - id: citesync
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 81f5f4cd875cc74ecfdfae601ae47d3fd200ad8d  # frozen: 0.13.10
+    rev: 9c045ec19dc98040ec6b39dc18b1939e9640187a  # frozen: 0.14.0
     hooks:
       - id: uv-lock
         name: uv-lock-root
